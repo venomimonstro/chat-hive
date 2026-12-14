@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChatIcon } from '../components/ChatIcon';
 import { AppShell } from '../components/AppShell';
 import { Avatar, Badge, Button, IconButton, Skeleton } from '../components/ui';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../lib/api';
 import { deleteChatMessage, editChatMessage } from '../lib/messageActions';
 import {
-  enqueueOutbox, findOutbox, listOutbox, OutboxItem, removeOutbox
+  enqueueOutbox, findOutbox, listOutbox, OutboxItem, removeOutbox, pauseOutbox
 } from '../lib/outbox';
 import type { RealtimeEvent } from '../lib/realtime';
 import { reconcileTimeline } from '../lib/messageTimeline';
@@ -35,32 +36,19 @@ function formatTime(value?: string, language: Language = 'ru') {
   return date.toLocaleDateString(language === 'en' ? 'en-US' : 'ru-RU', { day: '2-digit', month: '2-digit' });
 }
 
-function replaceChatQuery(chatID?: string) {
+function replaceChatQuery(chatID?: string, push = false) {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (chatID) url.searchParams.set('chat', chatID);
   else url.searchParams.delete('chat');
-  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-}
-
-function asLocalMessage(item: OutboxItem, userId: string): LocalMessage {
-  return {
-    id: `local-${item.client_message_id}`,
-    chat_id: item.chat_id,
-    sender_id: userId,
-    client_message_id: item.client_message_id,
-    sequence: Number.MAX_SAFE_INTEGER,
-    type: 'text',
-    body: item.body,
-    reply_to_id: item.reply_to_id,
-    created_at: item.created_at,
-    local_status: typeof navigator !== 'undefined' && navigator.onLine ? 'sending' : 'failed'
-  };
+  window.history[push ? 'pushState' : 'replaceState']({hiveChat: Boolean(chatID && (push || window.history.state?.hiveChat))}, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
 export function ChatsClient() {
   const { language, t } = useLanguage();
   const [userId, setUserId] = useState('');
+  const [moreChats,setMoreChats] = useState(false);
+  const [paging,setPaging] = useState(false);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [selected, setSelected] = useState<ChatSummary | null>(null);
   const [messages, setMessages] = useState<LocalMessage[]>([]);
@@ -99,11 +87,31 @@ export function ChatsClient() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
 
-  function chooseChat(chat: ChatSummary | null) {
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const saving = useRef(false);
+  const draftVersion = useRef(0);
+  const [away, setAway] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const en = language === 'en';
+  const readThrough = useRef(new Map<string,number>());
+  const pendingSync = useRef(new Set<string>());
+
+  useLayoutEffect(() => {
+    const box = composer.current;
+    if (box) {
+      box.style.height = 'auto';
+      box.style.height = Math.min(140, box.scrollHeight) + 'px';
+    }
+  }, [draft, selected?.chat_id]);
+
+  function chooseChat(chat: ChatSummary | null, navigating = false) {
     // React effects run after render. Update the guard synchronously so
     // responses from the previous conversation cannot mutate the new view.
+    setAway(false);
+    setMenu(false);
+    draftVersion.current++;
     const oldID = selectedIdRef.current;
-    if (oldID) draftsRef.current.set(oldID, draft);
+    if (oldID && !editing) draftsRef.current.set(oldID, draft);
     const newID = chat?.chat_id ?? '';
     selectedIdRef.current = newID;
     olderScrollAnchorRef.current = null;
@@ -120,8 +128,17 @@ export function ChatsClient() {
     setActiveActions('');
     setDraft(draftsRef.current.get(newID) ?? '');
     setError('');
-    replaceChatQuery(newID);
+    if (!navigating) replaceChatQuery(newID, Boolean(!oldID && newID && window.matchMedia('(max-width:820px)').matches));
   }
+
+  useEffect(() => {
+    const back = () => {
+      const id = new URLSearchParams(location.search).get('chat');
+      chooseChat(chats.find(c=>c.chat_id === id) ?? null,true);
+    };
+    window.addEventListener('popstate',back);
+    return () => window.removeEventListener('popstate',back);
+  },[chats,draft,editing]);
 
   function refreshChats(): Promise<void> {
     if (refreshingChatsRef.current) return refreshingChatsRef.current;
@@ -132,7 +149,13 @@ export function ChatsClient() {
         const items = await listChats();
         if (accountRef.current !== owner) return;
         lastFetchErrorRef.current = '';
-        setChats(items);
+        if (items.length < 50) setMoreChats(false);
+        setChats(old => {
+          const fresh = new Set(items.map(c=>c.chat_id));
+          const tail = items.length===50 ? old.filter(c=>!fresh.has(c.chat_id) && c.updated_at < items[49].updated_at) : [];
+          return [...items,...tail].map(c => c.last_message && c.last_message.sequence <= (readThrough.current.get(c.chat_id) ?? 0)
+            ? {...c, unread_count:0} : c);
+        });
         if (selectedIdRef.current) {
           const fresh = items.find((item) => item.chat_id === selectedIdRef.current);
           if (fresh) setSelected(fresh);
@@ -154,21 +177,32 @@ export function ChatsClient() {
   }
 
   async function syncLatest(chatID: string) {
-    if (!chatID || syncingChatsRef.current.has(chatID)) return;
+    if (!chatID) return;
+    if (syncingChatsRef.current.has(chatID)) {
+      pendingSync.current.add(chatID);
+      return;
+    }
     syncingChatsRef.current.add(chatID);
     const owner = accountRef.current;
     try {
-      const [items, queued] = await Promise.all([listMessages(chatID, undefined, currentMessagePageSize()), listOutbox(owner, chatID)]);
+      const [items, queued] = await Promise.all([listMessages(chatID, undefined, currentMessagePageSize()), listOutbox(owner, chatID).catch(() => [])]);
       if (selectedIdRef.current !== chatID || accountRef.current !== owner) return;
-      const ordered = [...items].reverse();
-      setMessages((current) => reconcileTimeline(current, items, queued, userId, chatID, true));
-      // Reactions belong to a later release; no disabled API polling.
-      const last = ordered.at(-1);
-      if (last) await markChatRead(chatID, last.sequence).catch(() => undefined);
+      // If more than a page arrived while asleep, restart from a contiguous
+      // window. Older messages remain reachable via before_sequence.
+      const cached = historyCacheRef.current.get(chatID);
+      const previousEnd = cached?.messages.filter(m=>!m.local_status).at(-1)?.sequence ?? 0;
+      if (items.length === currentMessagePageSize() && (!previousEnd || (items.at(-1)?.sequence ?? 0) > previousEnd + 1)) setHasOlder(true);
+      setMessages(current => {
+        const last = current.filter(m => !m.local_status).at(-1)?.sequence ?? 0;
+        const contiguous = (items.at(-1)?.sequence ?? 0) <= last + 1;
+        return reconcileTimeline(current, items, queued, owner, chatID, contiguous);
+      });
     } catch {
       // REST polling/recovery will retry. Realtime never becomes the durable source of truth.
     } finally {
       syncingChatsRef.current.delete(chatID);
+      if (pendingSync.current.delete(chatID) && accountRef.current === owner && selectedIdRef.current === chatID)
+        void syncLatest(chatID);
     }
   }
 
@@ -179,27 +213,30 @@ export function ChatsClient() {
       // Reading an empty IndexedDB outbox should not trigger auth/session
       // requests every few seconds on slow or metered connections.
       const items = await listOutbox(accountRef.current);
-      if (items.length === 0) return;
+      if (!items.some(item=>!item.manual_retry)) return;
       const session = await getCurrentSession();
       if (!session || session.user_id !== accountRef.current) return;
       let delivered = 0;
       for (const item of items) {
         if (item.user_id !== accountRef.current) break;
-        if (sendingIdsRef.current.has(item.client_message_id)) continue;
+        if (item.manual_retry || sendingIdsRef.current.has(item.client_message_id)) continue;
         if (!readyForOutboxRetry(outboxRetryRef.current.get(item.client_message_id), Date.now())) continue;
         sendingIdsRef.current.add(item.client_message_id);
         try {
-          const result = await sendTextMessage(item.chat_id, item.body, item.client_message_id, item.reply_to_id ?? '');
-          await removeOutbox(item.user_id, item.client_message_id);
+          const result = await sendTextMessage(item.chat_id, item.body, item.client_message_id, item.reply_to_id ?? '', item.user_id);
+          await removeOutbox(item.user_id, item.client_message_id).catch(() => undefined);
           outboxRetryRef.current.delete(item.client_message_id);
           delivered++;
           if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id) {
             setMessages((current) => [
-              ...current.filter((message) => message.client_message_id !== item.client_message_id),
+              ...current.filter((message) => message.sender_id !== item.user_id || message.client_message_id !== item.client_message_id),
               result.message
             ].sort((a, b) => a.sequence - b.sequence));
           }
-        } catch {
+        } catch (reason) {
+          if ((reason as {permanent?:boolean})?.permanent) await pauseOutbox(item).catch(()=>undefined);
+          if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id)
+            setMessages(list=>list.map(m=>m.local_status && m.client_message_id === item.client_message_id ? {...m,local_status:'failed'} : m));
           // Retain durable data, but avoid hammering a degraded API.
           outboxRetryRef.current.set(item.client_message_id,
             nextOutboxRetry(outboxRetryRef.current.get(item.client_message_id), Date.now()));
@@ -241,6 +278,7 @@ export function ChatsClient() {
         const items = await listChats();
         if (!mounted || accountRef.current !== session.user_id) return;
         setChats(items);
+        setMoreChats(items.length === 50);
         const requested = new URLSearchParams(window.location.search).get('chat');
         if (requested) {
           const match = items.find((item) => item.chat_id === requested);
@@ -260,6 +298,8 @@ export function ChatsClient() {
       outboxRetryRef.current.clear();
       sendingIdsRef.current.clear();
       syncingChatsRef.current.clear();
+      readThrough.current.clear();
+      pendingSync.current.clear();
       accountRef.current = '';
       selectedIdRef.current = '';
       setSelected(null);
@@ -334,6 +374,7 @@ export function ChatsClient() {
         event.preventDefault();
         searchInputRef.current?.focus();
       } else if (event.key === 'Escape') {
+        setMenu(false);
         if (activeActions) setActiveActions('');
         if (showNewChat) setShowNewChat(false);
         if (!isTyping && selectedIdRef.current) searchInputRef.current?.blur();
@@ -362,7 +403,7 @@ export function ChatsClient() {
     const listener = (rawEvent: Event) => {
       const event = rawEvent as CustomEvent<RealtimeEvent>;
       const detail = event.detail;
-      if (!detail || detail.type !== 'message.created' || !detail.chat_id) return;
+      if (!detail || !detail.type.startsWith('message.') || !detail.chat_id) return;
       // Burst of realtime events -> one list reconciliation, not N requests.
       if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
       refreshTimerRef.current = window.setTimeout(() => {
@@ -384,7 +425,7 @@ export function ChatsClient() {
     if (!selected) {
       setMessages([]);
       setHasOlder(false);
-        return;
+      return;
     }
 
     let active = true;
@@ -393,15 +434,11 @@ export function ChatsClient() {
     setHasOlder(cached?.hasOlder ?? false);
     setMessageLoading(!cached);
     const pageSize = currentMessagePageSize();
-    Promise.all([listMessages(selected.chat_id, undefined, pageSize), listOutbox(accountRef.current, selected.chat_id)])
+    Promise.all([listMessages(selected.chat_id, undefined, pageSize), listOutbox(accountRef.current, selected.chat_id).catch(() => [])])
       .then(async ([items, queued]) => {
         if (!active || selectedIdRef.current !== selected.chat_id) return;
-        const ordered = [...items].reverse();
         setHasOlder(items.length === pageSize);
         setMessages((current) => reconcileTimeline(current, items, queued, userId, selected.chat_id));
-        // Reactions belong to a later release.
-        const last = ordered.at(-1);
-        if (last) await markChatRead(selected.chat_id, last.sequence).catch(() => undefined);
       })
       .catch((err) => {
         if (active && selectedIdRef.current === selected.chat_id) {
@@ -455,7 +492,7 @@ export function ChatsClient() {
     const previous = historyCacheRef.current.get(key);
     if (scoped.length === 0 && previous?.messages.length && messageLoading) return;
     historyCacheRef.current.delete(key);
-    historyCacheRef.current.set(key, { messages: scoped, hasOlder });
+    historyCacheRef.current.set(key, { messages: scoped.slice(-100), hasOlder: hasOlder || scoped.length > 100 });
     while (historyCacheRef.current.size > HISTORY_CACHE_LIMIT) {
       const oldest = historyCacheRef.current.keys().next().value;
       if (oldest === undefined) break;
@@ -494,20 +531,67 @@ export function ChatsClient() {
   );
   const messageByID = useMemo(() => new Map(visibleMessages.filter((item) => !item.local_status).map((item) => [item.id, item])), [visibleMessages]);
 
+  const newestIncoming = visibleMessages.filter(m => !m.local_status && !m.deleted_at && m.sender_id !== userId).at(-1)?.sequence;
+  const waitingForRead = selected?.last_message?.sender_id === userId &&
+    (selected?.peer_read_sequence ?? 0) < (selected?.last_message?.sequence ?? 0);
+  useEffect(() => {
+    if (!waitingForRead && !selected?.request_pending) return;
+    const timer = window.setInterval(() => {
+      if (navigator.onLine && document.visibilityState === 'visible') void refreshChats();
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [waitingForRead, selected?.request_pending, selected?.chat_id]);
+
+  useEffect(() => {
+    const id = selected?.chat_id;
+    if (!id || !newestIncoming || messageLoading || away || !userId) return;
+    let timer = 0, disposed = false, busy = false;
+    const acknowledge = async () => {
+      const pane = messageListRef.current;
+      if (!pane || !pane.clientHeight || busy || disposed || !navigator.onLine ||
+          accountRef.current !== userId || selectedIdRef.current !== id ||
+          document.visibilityState !== 'visible' || !document.hasFocus() ||
+          pane.scrollHeight - pane.clientHeight - pane.scrollTop > 12 ||
+          Math.max(readThrough.current.get(id) ?? 0, selected?.last_read_sequence ?? 0) >= newestIncoming) return;
+      busy = true;
+      try {
+        await markChatRead(id, newestIncoming);
+        if (accountRef.current !== userId) return;
+        readThrough.current.set(id, Math.max(newestIncoming,readThrough.current.get(id) ?? 0));
+        setChats(list => list.map(c => c.chat_id === id && (c.last_message?.sequence ?? 0) <= newestIncoming
+          ? {...c, unread_count:0, last_read_sequence:Math.max(c.last_read_sequence,newestIncoming)} : c));
+      } catch {
+        if (!disposed) timer = window.setTimeout(acknowledge, 8000);
+      } finally { busy = false; }
+    };
+    const schedule = () => { clearTimeout(timer); timer = window.setTimeout(acknowledge,350); };
+    schedule();
+    window.addEventListener('focus',schedule);
+    window.addEventListener('online',schedule);
+    document.addEventListener('visibilitychange',schedule);
+    return () => {
+      disposed = true; clearTimeout(timer);
+      window.removeEventListener('focus',schedule);
+      window.removeEventListener('online',schedule);
+      document.removeEventListener('visibilitychange',schedule);
+    };
+  },[selected?.chat_id, selected?.last_read_sequence, newestIncoming, userId, away, messageLoading]);
+
   async function loadOlder() {
     if (!selected || olderLoading || !hasOlder) return;
     const first = messages.find((item) => Number.isFinite(item.sequence) && item.sequence < Number.MAX_SAFE_INTEGER);
     if (!first) return;
     setOlderLoading(true);
     const pane = messageListRef.current;
-    if (pane) olderScrollAnchorRef.current = {
-      chatID: selected.chat_id, height: pane.scrollHeight, top: pane.scrollTop
-    };
+    const owner = accountRef.current;
     try {
       const pageSize = currentMessagePageSize();
       const items = await listMessages(selected.chat_id, first.sequence, pageSize);
       if (selectedIdRef.current !== selected.chat_id) return;
-      const ordered = [...items].reverse();
+      if (accountRef.current !== owner) return;
+      if (pane && items.length) olderScrollAnchorRef.current = {
+        chatID: selected.chat_id, height: pane.scrollHeight, top: pane.scrollTop
+      };
       // The same page may already have arrived through realtime recovery:
       // dedupe by stable client ID rather than blindly prepending it.
       setMessages((current) => reconcileTimeline(current, items, [], userId, selected.chat_id, true));
@@ -522,15 +606,32 @@ export function ChatsClient() {
     }
   }
 
+  async function loadMoreChats() {
+    const owner = accountRef.current;
+    const before = chats.at(-1)?.updated_at;
+    if (!owner || !before || paging) return;
+    setPaging(true);
+    try {
+      const page = await listChats(before);
+      if (accountRef.current !== owner) return;
+      setChats(old => [...old,...page.filter(c=>!old.some(prev=>prev.chat_id===c.chat_id))]);
+      setMoreChats(page.length===50);
+    } catch {
+      if (accountRef.current === owner) setError(en?'Retry loading chats':'Не удалось загрузить список чатов');
+    } finally { setPaging(false); }
+  }
+
   async function createChat(event: FormEvent) {
     event.preventDefault();
     const username = newUsername.trim().replace(/^@/, '').toLowerCase();
     if (!/^[a-z0-9_]{3,32}$/.test(username) || createPendingRef.current) return;
+    const owner = accountRef.current;
     createPendingRef.current = true;
     setError('');
     setCreatingChat(true);
     try {
       const chat = await ensureDirectChat(username);
+      if (!owner || accountRef.current !== owner) return;
       setChats((current) => [chat, ...current.filter((item) => item.chat_id !== chat.chat_id)]);
       chooseChat(chat);
       setNewUsername('');
@@ -547,23 +648,24 @@ export function ChatsClient() {
     if (!accountRef.current || item.user_id !== accountRef.current || sendingIdsRef.current.has(item.client_message_id)) return;
     sendingIdsRef.current.add(item.client_message_id);
     outboxRetryRef.current.delete(item.client_message_id); // Explicit user sends/retries bypass backoff.
-    setMessages((current) => current.map((message) => message.client_message_id === item.client_message_id ? { ...message, local_status: 'sending' } : message));
+    setMessages((current) => current.map((message) => message.local_status && message.sender_id === item.user_id && message.client_message_id === item.client_message_id ? { ...message, local_status: 'sending' } : message));
     try {
       const session = await getCurrentSession();
       if (!session || session.user_id !== item.user_id) throw new Error('Account changed');
-      const result = await sendTextMessage(item.chat_id, item.body, item.client_message_id, item.reply_to_id ?? '');
-      await removeOutbox(item.user_id, item.client_message_id);
+      const result = await sendTextMessage(item.chat_id, item.body, item.client_message_id, item.reply_to_id ?? '', item.user_id);
+      await removeOutbox(item.user_id, item.client_message_id).catch(() => undefined);
       outboxRetryRef.current.delete(item.client_message_id);
       if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id) {
-        setMessages((current) => [...current.filter((message) => message.client_message_id !== item.client_message_id), result.message].sort((a, b) => a.sequence - b.sequence));
+        setMessages((current) => [...current.filter((message) => message.sender_id !== item.user_id || message.client_message_id !== item.client_message_id), result.message].sort((a, b) => a.sequence - b.sequence));
       }
       if (accountRef.current === item.user_id) await refreshChats();
-    } catch {
+    } catch (reason) {
+      if ((reason as {permanent?:boolean})?.permanent) await pauseOutbox(item).catch(()=>undefined);
       if (accountRef.current !== item.user_id) return;
       outboxRetryRef.current.set(item.client_message_id,
         nextOutboxRetry(outboxRetryRef.current.get(item.client_message_id), Date.now()));
       if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id) {
-        setMessages((current) => current.map((message) => message.client_message_id === item.client_message_id ? { ...message, local_status: 'failed' } : message));
+        setMessages((current) => current.map((message) => message.local_status && message.sender_id === item.user_id && message.client_message_id === item.client_message_id ? { ...message, local_status: 'failed' } : message));
       }
     } finally {
       sendingIdsRef.current.delete(item.client_message_id);
@@ -574,7 +676,14 @@ export function ChatsClient() {
     event.preventDefault();
     if (!selected || !accountRef.current || accountRef.current !== userId) return;
     const text = draft.trim();
-    if (!text) return;
+    if (!text || saving.current) return;
+    if (selected.request_pending && selected.last_message && !editing) {
+      setError(en ? 'Wait for your invitation to be accepted.' : 'Дождитесь принятия запроса на переписку.');
+      return;
+    }
+    const version = draftVersion.current;
+    saving.current = true;
+    setError('');
 
     if (editing) {
       try {
@@ -583,12 +692,14 @@ export function ChatsClient() {
         const updated = await editChatMessage(editing.id, text);
         if (selectedIdRef.current === originalChat && accountRef.current === originalOwner) {
           setMessages((current) => current.map((item) => item.id === updated.id ? updated : item));
-          setDraft('');
+          if (version === draftVersion.current) setDraft('');
+          draftsRef.current.delete(originalChat);
           setEditing(null);
+          void refreshChats();
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Не удалось изменить сообщение');
-      }
+      } finally { saving.current = false; }
       return;
     }
 
@@ -602,20 +713,27 @@ export function ChatsClient() {
     };
     try {
       await enqueueOutbox(item);
+      saving.current = false;
     } catch {
+      saving.current = false;
       if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id) {
         setError('Не удалось сохранить сообщение. Проверьте свободное место и очередь неотправленных сообщений.');
       }
       return;
     }
     if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id) {
-      setDraft('');
-      draftsRef.current.delete(item.chat_id);
+      if (version === draftVersion.current) {
+        setDraft('');
+        draftsRef.current.delete(item.chat_id);
+      }
       setReplyingTo(null);
       shouldStickToBottomRef.current = true;
     }
+    if (accountRef.current !== item.user_id) return;
+    if (selectedIdRef.current !== item.chat_id && draftsRef.current.get(item.chat_id) === draft)
+      draftsRef.current.delete(item.chat_id);
     if (selectedIdRef.current === item.chat_id) {
-      setMessages((current) => [...current, asLocalMessage(item, userId)]);
+      setMessages(current => reconcileTimeline(current, [], [item], userId, item.chat_id, true));
     }
     // The item is durably queued under the original chat even if the user
     // navigated away while IndexedDB was committing it.
@@ -627,10 +745,22 @@ export function ChatsClient() {
     if (item) await deliver(item);
   }
 
+  async function discard(message: LocalMessage) {
+    const owner = accountRef.current;
+    if (!owner || sendingIdsRef.current.has(message.client_message_id) ||
+        !window.confirm(en?'Remove from the send queue?':'Убрать из очереди отправки?')) return;
+    try {
+      await removeOutbox(owner,message.client_message_id);
+      if (owner === accountRef.current)
+        setMessages(list => list.filter(m => !m.local_status || m.client_message_id !== message.client_message_id));
+    } catch { setError(en?'Unable to update queue':'Не удалось обновить очередь'); }
+  }
+
   function beginReply(message: LocalMessage) {
     if (message.local_status || message.deleted_at) return;
     setEditing(null);
     setReplyingTo(message);
+    composer.current?.focus();
   }
 
   function beginEdit(message: LocalMessage) {
@@ -638,6 +768,7 @@ export function ChatsClient() {
     setReplyingTo(null);
     setEditing(message);
     setDraft(message.body);
+    composer.current?.focus();
   }
 
   async function removeMessage(message: LocalMessage) {
@@ -645,7 +776,9 @@ export function ChatsClient() {
     try {
       const originalChat = selected?.chat_id;
       const originalOwner = accountRef.current;
+      if (!window.confirm(en ? 'Delete this message?' : 'Удалить сообщение?')) return;
       await deleteChatMessage(message.id);
+      void refreshChats();
       if (selectedIdRef.current !== originalChat || accountRef.current !== originalOwner) return;
       setMessages((current) => current.map((item) => item.id === message.id ? { ...item, body: '', deleted_at: new Date().toISOString() } : item));
       if (editing?.id === message.id) {
@@ -661,23 +794,24 @@ export function ChatsClient() {
   function cancelComposerContext() {
     setReplyingTo(null);
     setEditing(null);
-    setDraft('');
+    if (editing) setDraft(draftsRef.current.get(selectedIdRef.current) ?? '');
   }
 
   return (
     <AppShell active="Чаты" wide>
       <div className={`messenger ${selected ? 'hasConversation' : ''}`}>
         <section className="conversationListPane">
-          <header className="screenHeader">
-            <div><span className="eyebrow">CHAT</span><h1>{t.chats}</h1></div>
-            <IconButton type="button" aria-label={t.newChat} onClick={() => setShowNewChat((value) => !value)}>＋</IconButton>
+          <header className="hiveBar">
+            <IconButton aria-label={en ? 'Menu' : 'Меню'} aria-expanded={menu} onClick={() => setMenu(!menu)}><ChatIcon name={menu ? 'close':'menu'}/></IconButton>
+            <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K"/></label>
+            <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
-          <div className="screenSearch"><label className="uiSearch"><span aria-hidden="true">⌕</span><input ref={searchInputRef} type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K" /></label></div>
-
+          {menu && <nav className="hiveMenu"><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>}
+          <div className="listTitle"><h1>{t.chats}</h1><a href="/requests">{en?'Requests':'Запросы'}</a></div>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
               <input autoFocus value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="@username" aria-label={t.username} />
-              <Button type="submit" disabled={creatingChat || !/^[a-z0-9_]{3,32}$/.test(newUsername.trim().replace(/^@/, ''))}>{creatingChat ? t.loading : t.open}</Button>
+              <Button type="submit" disabled={creatingChat || !/^[a-z0-9_]{3,32}$/.test(newUsername.trim().replace(/^@/, '').toLowerCase())}>{creatingChat ? t.loading : t.open}</Button>
             </form>
           ) : null}
           {!selected && error ? <div className="messengerError" role="alert">{error}</div> : null}
@@ -690,9 +824,9 @@ export function ChatsClient() {
                 <div><Skeleton width="75%" height={12}/><Skeleton width="55%" height={10}/></div>
               </div>)}
             </div> : null}
-            {!loading && filteredChats.length === 0 ? <div className="chatListState">{t.emptyChats}</div> : null}
+            {!loading && filteredChats.length === 0 ? <div className="chatListState"><ChatIcon name="chat"/><strong>{search ? (en?'No matches':'Ничего не найдено') : t.emptyChats}</strong><Button onClick={()=>{setShowNewChat(true);setNewUsername(search);}}>{t.newChat}</Button></div> : null}
             {filteredChats.map((chat) => (
-              <button className={`chatRow chatRowButton ${selected?.chat_id === chat.chat_id ? 'isSelected' : ''}`} key={chat.chat_id} onClick={() => chooseChat(chat)}>
+              <button className={`chatRow chatRowButton ${selected?.chat_id === chat.chat_id ? 'isSelected' : ''}`} data-tone={(chatName(chat).codePointAt(0) ?? 0)%6} key={chat.chat_id} onClick={() => chooseChat(chat)}>
                 <Avatar name={chatName(chat)} />
                 <div className="chatCopy">
                   <div className="chatHeadline"><strong>{chatName(chat)}</strong><time>{formatTime(chat.last_message?.created_at ?? chat.updated_at, language)}</time></div>
@@ -700,16 +834,17 @@ export function ChatsClient() {
                 </div>
               </button>
             ))}
+            {moreChats && <Button variant="ghost" fullWidth disabled={paging} onClick={loadMoreChats}>{paging?t.loading:(en?'More chats':'Ещё чаты')}</Button>}
           </div>
         </section>
 
         <section className="conversationPane">
           {!selected ? (
-            <div className="conversationPlaceholder"><div aria-hidden="true">◇</div><strong>{t.chooseChat}</strong><span>{t.chooseChatHint}</span></div>
+            <div className="conversationPlaceholder"><ChatIcon name="chat"/><strong>{t.chooseChat}</strong><span>{t.chooseChatHint}</span></div>
           ) : (
             <>
-              <header className="conversationHeader">
-                <IconButton className="conversationBack" type="button" aria-label={t.back} onClick={() => chooseChat(null)}>‹</IconButton>
+              <header className="conversationHeader" data-tone={(chatName(selected).codePointAt(0) ?? 0)%6}>
+                <IconButton className="conversationBack" type="button" aria-label={t.back} onClick={() => history.state?.hiveChat ? history.back() : chooseChat(null)}><ChatIcon name="back"/></IconButton>
                 <Avatar name={chatName(selected)} size="sm" />
                 <div className="conversationIdentity"><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</div>
                 <span className="connectionStatus" title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
@@ -717,25 +852,39 @@ export function ChatsClient() {
               {error ? <div className="conversationError" role="alert">{error}</div> : null}
               <div className="messageList" ref={messageListRef} role="log" aria-label={t.message} aria-relevant="additions" onScroll={(event) => {
                 const pane = event.currentTarget;
-                shouldStickToBottomRef.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 120;
+                const gap = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+                setAway(gap > 12);
+                shouldStickToBottomRef.current = gap <= 12;
+                if (pane.scrollTop < 55 && gap > 70 && hasOlder && !messageLoading && !olderLoading) void loadOlder();
               }}>
                 {hasOlder ? <button className="loadOlderButton" type="button" onClick={loadOlder} disabled={olderLoading}>{olderLoading ? t.loading : t.older}</button> : null}
                 {messageLoading && messages.length === 0 ? <div className="messageSkeleton" aria-label={t.loadingHistory}>
                   <Skeleton width="48%" height={36}/><Skeleton width="63%" height={48}/><Skeleton width="42%" height={36}/>
                 </div> : null}
-                {visibleMessages.map((message) => {
+                {!messageLoading && !visibleMessages.length && !error && <div className="dayChip">{en?'Start the conversation':'Напишите первое сообщение'}</div>}
+                {visibleMessages.map((message,index) => {
+                  const date = new Date(message.created_at);
+                  const startsDay = !index || new Date(visibleMessages[index-1].created_at).toDateString() !== date.toDateString();
+                  const read = message.sequence <= (selected.peer_read_sequence ?? 0);
+                  const status = read ? (en?'Read':'Прочитано') : (en?'Accepted by server':'Принято сервером');
                   const mine = message.sender_id === userId;
                   const replied = message.reply_to_id ? messageByID.get(message.reply_to_id) : undefined;
                   return (
-                    <div className={`messageRow ${mine ? 'isMine' : ''}`} key={message.client_message_id}>
-                      <div className={`messageBubble ${message.local_status === 'failed' ? 'isFailed' : ''}`}>
+                    <div className="messageEntry" key={message.sender_id+':'+message.client_message_id}>
+                    {startsDay && <div className="dayChip">{date.toDateString() === new Date().toDateString() ? (en?'Today':'Сегодня') : date.toLocaleDateString(en?'en-US':'ru-RU',{day:'numeric', month:'long',year:'numeric'})}</div>}
+                    <div className={`messageRow ${mine ? 'isMine' : ''}`}>
+                      <div onClick={event=>{
+                        if (!message.local_status && !message.deleted_at && !(event.target as Element).closest('button') && !window.getSelection()?.toString())
+                          setActiveActions(prev=>prev===message.id?'':message.id);
+                      }} className={`messageBubble ${message.local_status === 'failed' ? 'isFailed' : ''}`}>
                         {replied ? <button className="messageReplyPreview" type="button" onClick={() => document.getElementById(`message-${replied.id}`)?.scrollIntoView({ block: 'center' })}>{replied.body || t.removed}</button> : null}
                         <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : message.body}</p>
                         <div className="messageMeta">
-                          <time>{formatTime(message.created_at, language)}</time>
+                          <time dateTime={message.created_at}>{date.toLocaleTimeString(en?'en-GB':'ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
+                          {mine && !message.local_status && <span className="receipt" role="img" aria-label={status} title={status}><ChatIcon name={read?'read':'sent'}/></span>}
                           {message.edited_at ? <span>{t.edited}</span> : null}
-                          {message.local_status === 'sending' ? <span>{t.sending}</span> : null}
-                          {message.local_status === 'failed' ? <button type="button" onClick={() => void retry(message)}>{t.retry}</button> : null}
+                          {message.local_status === 'sending' ? <span>{networkOnline ? t.sending : (en?'Queued':'В очереди')}</span> : null}
+                          {message.local_status === 'failed' ? <><button type="button" onClick={() => void retry(message)}>{t.retry}</button><button type="button" onClick={()=>void discard(message)}>{en?'Remove':'Убрать'}</button></> : null}
                         </div>
                         {!message.local_status && !message.deleted_at ? (
                           <div className="messageActionContainer">
@@ -748,10 +897,12 @@ export function ChatsClient() {
                           </div>
                         ) : null}
                       </div>
-                    </div>
+                    </div></div>
                   );
                 })}
               </div>
+              {away && <button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/></button>}
+              {selected.request_pending && selected.last_message && !editing && <div className="pendingNotice">{en?'Waiting for your invitation to be accepted':'Запрос отправлен. Дождитесь ответа собеседника.'}</div>}
               {(replyingTo || editing) ? (
                 <div className="composerContext">
                   <div><strong>{editing ? t.editing : t.answer}</strong><span>{editing ? editing.body : replyingTo?.body}</span></div>
@@ -760,19 +911,20 @@ export function ChatsClient() {
               ) : null}
               <form className="messageComposer" onSubmit={send}>
                 
-                <textarea value={draft} onChange={(e) => {
+                <textarea ref={composer} value={draft} onChange={(e) => {
                   const next = e.target.value;
+                  draftVersion.current++;
                   setDraft(next);
-                  if (selectedIdRef.current) draftsRef.current.set(selectedIdRef.current, next);
+                  if (!editing && selectedIdRef.current) draftsRef.current.set(selectedIdRef.current, next);
                 }} rows={1} maxLength={4096} placeholder={editing ? t.edit : t.message} aria-label={t.message} onKeyDown={(e) => {
                   // Do not submit mid-composition for Cyrillic/Chinese IMEs.
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer:coarse)').matches) {
                     e.preventDefault();
                     e.currentTarget.form?.requestSubmit();
                   }
                   if (e.key === 'Escape' && (replyingTo || editing)) cancelComposerContext();
                 }} />
-                <button className="sendMessageButton" type="submit" disabled={!draft.trim()} aria-label={editing ? t.save : t.send}>{editing ? '✓' : '↑'}</button>
+                <button className="sendMessageButton" type="submit" onMouseDown={e=>e.preventDefault()} disabled={!draft.trim() || Boolean(selected.request_pending && selected.last_message && !editing)} aria-label={editing ? t.save : t.send}><ChatIcon name={editing?'sent':'send'}/></button>
               </form>
             </>
           )}

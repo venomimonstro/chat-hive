@@ -23,17 +23,9 @@ This runbook is intentionally compatible with the project's direct-to-main/no-Gi
 
 ## 3. Frontend dependency lock
 
-A real `web/package-lock.json` is mandatory.
-
-Run from `web/` in an environment with npm:
-
-```sh
-bash ../ops/frontend/lock.sh
-```
-
-Commit the generated lockfile. Do not hand-write it.
-
-Then build the web image:
+Use the tracked `web/package-lock.json`. Build from the repository root.
+The Dockerfile runs npm ci, type checking and the production build.
+Keep local dependencies and build output outside the Docker context.
 
 ```sh
 docker build -t chat-web:local ./web

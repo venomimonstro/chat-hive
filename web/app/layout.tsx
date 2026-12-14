@@ -7,6 +7,7 @@ import './profile.css';
 import './security.css';
 import './messenger.css';
 import './trust.css';
+import './hive.css';
 
 export const dynamic = 'force-dynamic';
 

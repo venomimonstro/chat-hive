@@ -6,7 +6,7 @@ const pages = new Set([
 export function corePageAllowed(path: string): boolean {
  if (pages.has(path)) return true;
  if (path.startsWith('/auth/')) return true;
- if (path.startsWith('/admin/')) return true; // Admin has independent passkey gate.
+ if (path === '/hive-lines.svg' || path === '/admin' || path.startsWith('/admin/')) return true; // Admin has independent passkey gate.
  if (path === '/manifest.webmanifest' || path === '/sw.js' || path === '/icon.svg') return true;
  return false;
 }

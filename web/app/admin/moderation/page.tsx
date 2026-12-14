@@ -1,4 +1,5 @@
 'use client';
+import { AdminNav } from '../AdminNav';
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -63,13 +64,9 @@ export default function ModerationAdminPage() {
 
   return (
     <main className="adminShell">
-      <aside className="adminSidebar">
-        <a className="adminBrand" href="/admin/moderation">CHAT <span>Admin</span></a>
-        <nav><a className="isActive" href="/admin/moderation">Модерация</a><a href="/admin/security">Security</a>{roles.includes('owner') ? <a href="/admin/product">Product</a> : null}<a href="/">Вернуться в CHAT</a></nav>
-        <div className="adminRoles">{roles.map((role) => <span key={role}>{role}</span>)}</div>
-      </aside>
+      <AdminNav roles={roles}/>
       <section className="adminContent">
-        <header className="adminHeader"><div><span>TRUST & SAFETY</span><h1>Очередь модерации</h1></div><strong>{cases.length}</strong></header>
+        <header className="adminHeader"><button className="adminRefresh" onClick={()=>window.location.reload()}>Обновить</button><div><span>МОДЕРАЦИЯ</span><h1>Очередь модерации</h1></div><strong>{cases.length}</strong></header>
         {loading ? <p className="adminState">Загружаем очередь…</p> : null}
         {error ? <p className="adminError" role="alert">{error}</p> : null}
         <div className="adminGrid">

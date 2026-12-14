@@ -7,6 +7,7 @@ export type OutboxItem = {
   body: string;
   created_at: string;
   reply_to_id?: string;
+  manual_retry?: boolean;
 };
 
 const DB_NAME = 'chat-client';
@@ -125,3 +126,14 @@ export async function findOutbox(userId: string, clientMessageId: string): Promi
   return item?.user_id === userId ? item : null;
 }
 
+
+// Never create a new record if another tab already acknowledged this item.
+export async function pauseOutbox(item: OutboxItem) {
+  await transaction<void>('readwrite', (store, done) => {
+    const request = store.get(item.client_message_id);
+    request.onsuccess = () => {
+      if (request.result?.user_id === item.user_id) store.put({...request.result, manual_retry:true});
+      done();
+    };
+  });
+}

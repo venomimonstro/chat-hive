@@ -1,6 +1,7 @@
 'use client';
+import { AdminNav } from '../AdminNav';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Surface } from '../../../components/ui';
 import {
@@ -50,14 +51,17 @@ export default function SecurityAdminPage() {
       setRuntime(runtimeSnapshot);
     } catch (err) {
       if (err instanceof Error && err.message === 'Authentication required') { router.replace('/login'); return; }
-      setError(err instanceof Error ? err.message : 'Не удалось загрузить Security Plane');
+      setError(err instanceof Error ? err.message : 'Не удалось загрузить журнал безопасности');
     } finally { setLoading(false); }
   }
 
+  const filterVersion = useRef(0);
   async function loadEvents(filter: string) {
+    const version = ++filterVersion.current;
     setError('');
     try {
       const items = await listSecurityEvents(filter);
+      if (filterVersion.current !== version) return;
       setEvents(items);
       if (selected && !items.some((item) => item.id === selected.id)) setSelected(null);
     } catch (err) {
@@ -105,45 +109,24 @@ export default function SecurityAdminPage() {
 
   return (
     <main className="adminShell">
-      <aside className="adminSidebar">
-        <a className="adminBrand" href="/admin/moderation">CHAT <span>Admin</span></a>
-        <nav><a href="/admin/moderation">Модерация</a><a className="isActive" href="/admin/security">Безопасность</a><a href="/">Вернуться в CHAT</a></nav>
-        <div className="adminRoles">{roles.map((role) => <span key={role}>{role}</span>)}</div>
-      </aside>
+      <AdminNav roles={roles}/>
       <section className="adminContent">
-        <header className="adminHeader"><div><span>SECURITY PLANE</span><h1>Security events</h1></div><strong>{summary?.critical_15m ?? 0}</strong></header>
+        <header className="adminHeader"><button className="adminRefresh" onClick={()=>window.location.reload()}>Обновить</button><div><span>БЕЗОПАСНОСТЬ</span><h1>События</h1></div><strong>{summary?.critical_15m ?? 0}</strong></header>
 
         {runtime ? (
           <section className="adminRuntimeMetrics" aria-label="Runtime metrics">
             <Surface className="adminMetric"><span>WebSocket</span><strong>{runtime.realtime_connections}</strong></Surface>
-            <Surface className="adminMetric"><span>Realtime dropped</span><strong>{runtime.realtime_dropped}</strong></Surface>
-            <Surface className="adminMetric"><span>DB acquired</span><strong>{runtime.db_acquired}/{runtime.db_max}</strong></Surface>
-            <Surface className="adminMetric"><span>DB idle</span><strong>{runtime.db_idle}</strong></Surface>
+            <Surface className="adminMetric"><span>Пропущенные события</span><strong>{runtime.realtime_dropped}</strong></Surface>
+            <Surface className="adminMetric"><span>Подключения к БД</span><strong>{runtime.db_acquired}/{runtime.db_max}</strong></Surface>
+            <Surface className="adminMetric"><span>Свободные подключения</span><strong>{runtime.db_idle}</strong></Surface>
           </section>
         ) : null}
 
-        <section className="adminOperationalControls" aria-label="Operational controls">
-          <div className="adminAlertQueueHeader">
-            <div><span>OPERATIONAL CONTROLS</span><h2>Public feature controls</h2></div>
-            <strong>{flags.filter((flag) => !flag.enabled).length}</strong>
-          </div>
-          <p className="adminNotice">Управление публичными и нагрузочными функциями. Контур личных сообщений здесь не управляется.</p>
-          <div className="adminFlagGrid">
-            {flags.map((flag) => (
-              <Surface className={`adminFlagItem ${flag.enabled ? '' : 'isDisabled'}`} key={flag.key}>
-                <div><strong>{flag.key}</strong><span>{flag.enabled ? 'ON' : 'OFF'}</span></div>
-                <p>{flag.reason || 'Штатный режим.'}</p>
-                <button type="button" disabled={changingFlag === flag.key} onClick={() => void changeFlag(flag)}>
-                  {changingFlag === flag.key ? 'Применяем…' : flag.enabled ? 'Приостановить' : 'Включить'}
-                </button>
-              </Surface>
-            ))}
-          </div>
-        </section>
+
 
         <section className="adminAlertQueue" aria-label="Открытые security alerts">
           <div className="adminAlertQueueHeader">
-            <div><span>INCIDENT QUEUE</span><h2>Open alerts</h2></div>
+            <div><span>ТРЕБУЮТ ПРОВЕРКИ</span><h2>Открытые оповещения</h2></div>
             <strong>{alerts.length}</strong>
           </div>
           {alerts.length ? (
@@ -156,36 +139,56 @@ export default function SecurityAdminPage() {
                   </div>
                   <strong>{alert.event_type}</strong>
                   <p>{alert.subject_type}{alert.subject_id ? ` · ${alert.subject_id}` : ''}{alert.source_ip ? ` · ${alert.source_ip}` : ''}</p>
-                  <button type="button" disabled={acknowledging === alert.event_id} onClick={() => void acknowledge(alert)}>
-                    {acknowledging === alert.event_id ? 'Фиксируем…' : 'Проверено / acknowledge'}
+                  <button type="button" disabled={acknowledging !== null} onClick={() => void acknowledge(alert)}>
+                    {acknowledging === alert.event_id ? 'Фиксируем…' : 'Отметить проверенным'}
                   </button>
                 </Surface>
               ))}
             </div>
-          ) : <Surface className="adminEmpty">Открытых high/critical alerts нет.</Surface>}
+          ) : <Surface className="adminEmpty">{loading || error ? "Статус уточняется" : "Нет открытых важных оповещений."}</Surface>}
         </section>
 
         {summary ? (
           <section className="adminSecuritySummary" aria-label="Security summary">
-            <Surface className="adminMetric"><span>Critical · 15м</span><strong>{summary.critical_15m}</strong></Surface>
-            <Surface className="adminMetric"><span>High · 15м</span><strong>{summary.high_15m}</strong></Surface>
-            <Surface className="adminMetric"><span>Critical/High · 1ч</span><strong>{summary.critical_1h + summary.high_1h}</strong></Surface>
-            <Surface className="adminMetric"><span>Events · 24ч</span><strong>{summary.events_24h}</strong></Surface>
+            <Surface className="adminMetric"><span>Критические · 15м</span><strong>{summary.critical_15m}</strong></Surface>
+            <Surface className="adminMetric"><span>Важные · 15м</span><strong>{summary.high_15m}</strong></Surface>
+            <Surface className="adminMetric"><span>Критические и важные · 1ч</span><strong>{summary.critical_1h + summary.high_1h}</strong></Surface>
+            <Surface className="adminMetric"><span>События · 24ч</span><strong>{summary.events_24h}</strong></Surface>
             <Surface className="adminSecurityTop">
               <h2>Типы событий · 1ч</h2>
-              {summary.top_event_types_1h.length ? summary.top_event_types_1h.map((item) => <div key={item.key}><span>{item.key}</span><strong>{item.count}</strong></div>) : <p>Событий нет.</p>}
+              {summary.top_event_types_1h?.length ? summary.top_event_types_1h.map((item) => <div key={item.key}><span>{item.key}</span><strong>{item.count}</strong></div>) : <p>Событий нет.</p>}
             </Surface>
             <Surface className="adminSecurityTop">
               <h2>Источники · 1ч</h2>
-              {summary.top_source_ips_1h.length ? summary.top_source_ips_1h.map((item) => <div key={item.key}><span>{item.key}</span><strong>{item.count}</strong></div>) : <p>IP-сигналов нет.</p>}
+              {summary.top_source_ips_1h?.length ? summary.top_source_ips_1h.map((item) => <div key={item.key}><span>{item.key}</span><strong>{item.count}</strong></div>) : <p>IP-сигналов нет.</p>}
             </Surface>
           </section>
         ) : null}
 
+        <details className="flagPanel"><summary>Управление функциями</summary>
+        <section className="adminOperationalControls" aria-label="Operational controls">
+          <div className="adminAlertQueueHeader">
+            <div><span>НАСТРОЙКИ</span><h2>Публичные функции</h2></div>
+            <strong>{flags.filter((flag) => !flag.enabled).length}</strong>
+          </div>
+          <p className="adminNotice">Управление публичными и нагрузочными функциями. Контур личных сообщений здесь не управляется.</p>
+          <div className="adminFlagGrid">
+            {flags.map((flag) => (
+              <Surface className={`adminFlagItem ${flag.enabled ? '' : 'isDisabled'}`} key={flag.key}>
+                <div><strong>{flag.key}</strong><span>{flag.enabled ? 'ON' : 'OFF'}</span></div>
+                <p>{flag.reason || 'Штатный режим.'}</p>
+                <button type="button" disabled={!!changingFlag} onClick={() => void changeFlag(flag)}>
+                  {changingFlag === flag.key ? 'Применяем…' : flag.enabled ? 'Приостановить' : 'Включить'}
+                </button>
+              </Surface>
+            ))}
+          </div>
+        </section>
+        </details>
         <div className="adminSecurityFilters" aria-label="Фильтр важности">
-          {FILTERS.map((item) => <button type="button" key={item || 'all'} className={severity === item ? 'isActive' : ''} onClick={() => setSeverity(item)}>{item || 'all'}</button>)}
+          {FILTERS.map((item) => <button type="button" disabled={loading} key={item || 'all'} className={severity === item ? 'isActive' : ''} onClick={() => setSeverity(item)}>{({critical:'Критические',high:'Важные',medium:'Средние',low:'Низкие',info:'Информация','':'Все'})[item]}</button>)}
         </div>
-        {loading ? <p className="adminState">Загружаем Security Plane…</p> : null}
+        {loading ? <p className="adminState">Загружаем журнал безопасности…</p> : null}
         {error ? <p className="adminError" role="alert">{error}</p> : null}
         <div className="adminGrid">
           <div className="adminCaseList">
@@ -196,7 +199,7 @@ export default function SecurityAdminPage() {
                 <p>{item.subject_type}{item.subject_id ? ` · ${item.subject_id}` : ''}{item.source_ip ? ` · ${item.source_ip}` : ''}</p>
               </button>
             ))}
-            {!loading && events.length === 0 ? <Surface className="adminEmpty">Security events по выбранному фильтру отсутствуют.</Surface> : null}
+            {!loading && events.length === 0 ? <Surface className="adminEmpty">События по выбранному фильтру отсутствуют.</Surface> : null}
           </div>
           <div className="adminCasePanel">
             {selected ? <Surface className="adminCaseDetails">

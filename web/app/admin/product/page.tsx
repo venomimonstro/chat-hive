@@ -1,4 +1,5 @@
 'use client';
+import { AdminNav } from '../AdminNav';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -27,7 +28,7 @@ export default function ProductAdminPage() {
     try {
       const principal = await getAdminPrincipal();
       if (!principal) { router.replace('/'); return; }
-      if (!principal.roles.includes('owner')) { router.replace('/admin/moderation'); return; }
+      if (!principal.roles.includes('owner')) { router.replace(principal.roles.includes('security') ? '/admin/security' : '/admin/moderation'); return; }
       setRoles(principal.roles);
       const [productMetrics, betaReadiness] = await Promise.all([
         getProductMetrics(windowDays),
@@ -49,36 +50,25 @@ export default function ProductAdminPage() {
     if (!metrics) return [];
     return [
       ['Регистрации', metrics.registrations, 'новые аккаунты'],
-      ['Onboarding', metrics.onboarding_completed, percent(metrics.onboarding_completed, metrics.registrations)],
+      ['Заполнили профиль', metrics.onboarding_completed, percent(metrics.onboarding_completed, metrics.registrations)],
       ['Первое сообщение', metrics.first_message_users, percent(metrics.first_message_users, metrics.registrations)],
-      ['Первый пост', metrics.first_post_users, percent(metrics.first_post_users, metrics.registrations)],
       ['Активные', metrics.active_users, 'уникальные пользователи'],
-      ['Создали follow', metrics.follow_creators, 'уникальные инициаторы']
     ] as const;
   }, [metrics]);
 
   return (
     <main className="adminShell">
-      <aside className="adminSidebar">
-        <a className="adminBrand" href="/admin/product">CHAT <span>Admin</span></a>
-        <nav>
-          <a href="/admin/moderation">Модерация</a>
-          <a href="/admin/security">Security</a>
-          <a className="isActive" href="/admin/product">Product</a>
-          <a href="/">Вернуться в CHAT</a>
-        </nav>
-        <div className="adminRoles">{roles.map((role) => <span key={role}>{role}</span>)}</div>
-      </aside>
+      <AdminNav roles={roles}/>
 
       <section className="adminContent">
-        <header className="adminHeader">
-          <div><span>PRODUCT SIGNALS</span><h1>Activation & retention</h1></div>
+        <header className="adminHeader"><button className="adminRefresh" onClick={()=>window.location.reload()}>Обновить</button>
+          <div><span>ОБЗОР</span><h1>Аудитория и активность</h1></div>
           <strong>{days}д</strong>
         </header>
 
         <div className="adminSecurityFilters" aria-label="Период">
           {WINDOWS.map((value) => (
-            <button key={value} className={days === value ? 'isActive' : ''} onClick={() => setDays(value)}>
+            <button key={value} className={days === value ? 'isActive' : ''} disabled={loading} onClick={() => setDays(value)}>
               {value} дней
             </button>
           ))}
@@ -91,17 +81,17 @@ export default function ProductAdminPage() {
           <section className={`adminReadiness ${readiness.internal_ready ? 'isReady' : 'isBlocked'}`}>
             <Surface>
               <div className="adminReadinessHeader">
-                <div><span>PUBLIC BETA READINESS</span><h2>{readiness.internal_ready ? 'Внутренние блокеры закрыты' : 'Запуск заблокирован'}</h2></div>
-                <strong>{readiness.internal_ready ? 'READY' : 'BLOCKED'}</strong>
+                <div><span>ПРОВЕРКА ПЕРЕД ЗАПУСКОМ</span><h2>{readiness.internal_ready ? 'Внутренние проверки пройдены' : 'Запуск заблокирован'}</h2></div>
+                <strong>{readiness.internal_ready ? 'В норме' : 'Требует внимания'}</strong>
               </div>
               <div className="adminReadinessGrid">
                 <div><span>Без passkey</span><strong>{readiness.privileged_without_passkey}</strong></div>
-                <div><span>High/Critical alerts</span><strong>{readiness.open_high_critical_alerts}</strong></div>
-                <div><span>Critical moderation</span><strong>{readiness.open_critical_cases}</strong></div>
-                <div><span>Paused features</span><strong>{readiness.disabled_features.length}</strong></div>
+                <div><span>Важные оповещения</span><strong>{readiness.open_high_critical_alerts}</strong></div>
+                <div><span>Срочные жалобы</span><strong>{readiness.open_critical_cases}</strong></div>
+                <div><span>Функции на паузе</span><strong>{(readiness.disabled_features ?? []).length}</strong></div>
               </div>
-              {readiness.disabled_features.length ? <p>Приостановлено: {readiness.disabled_features.join(', ')}</p> : null}
-              <p>Внешние обязательные gates: {readiness.external_required.join(', ')}.</p>
+              {(readiness.disabled_features ?? []).length ? <p>Приостановлено: {readiness.disabled_features.join(', ')}</p> : null}
+              <p>До запуска нужны {readiness.external_required.map(key => key === 'independent_pentest' ? 'независимая проверка безопасности' : key === 'legal_compliance_signoff' ? 'юридическое заключение' : key).join(' и ')}.</p>
             </Surface>
           </section>
         ) : null}
@@ -120,43 +110,37 @@ export default function ProductAdminPage() {
 
             <section className="adminProductRetention">
               <Surface className="adminSecurityTop">
-                <span>RETENTION</span>
+                <span>ВОЗВРАЩАЕМОСТЬ</span>
                 <h2>D1</h2>
                 <strong>{percent(metrics.d1_retained, metrics.d1_eligible)}</strong>
-                <p>{metrics.d1_retained} из {metrics.d1_eligible} eligible users вернулись на следующий день.</p>
+                <p>{metrics.d1_retained} из {metrics.d1_eligible} пользователей вернулись на следующий день.</p>
               </Surface>
               <Surface className="adminSecurityTop">
-                <span>RETENTION</span>
+                <span>ВОЗВРАЩАЕМОСТЬ</span>
                 <h2>D7</h2>
                 <strong>{percent(metrics.d7_retained, metrics.d7_eligible)}</strong>
-                <p>{metrics.d7_retained} из {metrics.d7_eligible} eligible users активны на 7-й день.</p>
+                <p>{metrics.d7_retained} из {metrics.d7_eligible} пользователей активны на 7-й день.</p>
               </Surface>
             </section>
 
             <section className="adminProductFunnel">
               <Surface>
-                <span>ACQUISITION</span>
-                <h2>Public → Login → Signup</h2>
+                <span>РЕГИСТРАЦИЯ</span>
+                <h2>Путь до регистрации</h2>
                 <dl>
-                  <div><dt>Public views</dt><dd>{metrics.public_views}</dd></div>
-                  <div><dt>Login starts</dt><dd>{metrics.login_starts} · {percent(metrics.login_starts, metrics.public_views)}</dd></div>
-                  <div><dt>Completed signup events</dt><dd>{metrics.signup_completed_events} · {percent(metrics.signup_completed_events, metrics.login_starts)}</dd></div>
-                  <div><dt>Invite joins</dt><dd>{metrics.invite_joins}</dd></div>
-                  <div><dt>Community joins</dt><dd>{metrics.community_joins}</dd></div>
-                  <div><dt>Channel subscribes</dt><dd>{metrics.channel_subscribes}</dd></div>
+                  <div><dt>Просмотры</dt><dd>{metrics.public_views}</dd></div>
+                  <div><dt>Начали вход</dt><dd>{metrics.login_starts} · {percent(metrics.login_starts, metrics.public_views)}</dd></div>
+                  <div><dt>Завершили регистрацию</dt><dd>{metrics.signup_completed_events} · {percent(metrics.signup_completed_events, metrics.login_starts)}</dd></div>
                 </dl>
               </Surface>
               <Surface>
-                <span>TRUST & OPERATIONS</span>
-                <h2>Moderation pressure</h2>
+                <span>МОДЕРАЦИЯ</span>
+                <h2>Открытые жалобы</h2>
                 <strong className="adminProductBig">{metrics.open_moderation_cases}</strong>
-                <p>Открытые/reviewing кейсы. Рост должен сравниваться с ростом активной аудитории, а не сам по себе.</p>
+                <p>Включая жалобы, которые уже взяты в работу.</p>
               </Surface>
             </section>
 
-            <p className="adminNotice">
-              D1/D7 считаются по durable активности CHAT: messages, posts, follows и session activity. Acquisition использует first-party growth events без сторонних трекеров и содержимого сообщений.
-            </p>
           </>
         ) : null}
       </section>

@@ -35,3 +35,22 @@ test('recovery retains older pages and newer acknowledged messages',()=>{
   const out=merge([msg('old',1),msg('recent',20)],[msg('middle',11),msg('prior',10)],[],uid,cid,true);
   assert.deepEqual(Array.from(out.map(x=>x.sequence)),[1,10,11,20]);
 });
+test('late empty snapshot preserves history and cannot restore a queued duplicate',()=>{
+ const out=merge([msg('ack',7)],[],[pending('ack')],uid,cid,true);
+ assert.equal(out.length,1); assert.equal(out[0].sequence,7);
+});
+test('sender-scoped client ids and chat boundaries survive reconciliation',()=>{
+ const peer={...msg('a',1),sender_id:'bob'};
+ const out=merge([], [peer,msg('other',2,'chat-b')],[pending('a')],uid,cid);
+ assert.equal(out.length,2); assert.equal(out[1].local_status,'sending');
+});
+test('late history does not undo deletes and edits',()=>{
+ const a={...msg('a',1),deleted_at:'2026-01-01',body:''};
+ const b={...msg('b',2),edited_at:'2026-01-01',body:'new'};
+ const out=merge([a,b],[msg('b',2),msg('a',1)],[],uid,cid,true);
+ assert.equal(out[0].body,'');assert.equal(out[1].body,'new');
+});
+test('a permanently rejected message stays paused after a reload',()=>{
+ const out=merge([],[],[{...pending('m'),manual_retry:true}],uid,cid);
+ assert.equal(out[0].local_status,'failed');
+});

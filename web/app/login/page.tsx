@@ -1,14 +1,11 @@
 import { LoginForm } from './LoginForm';
+import { ChatIcon } from '../../components/ChatIcon';
 
 export default function LoginPage() {
-  return (
-    <main className="authShell">
-      <section className="authIntro" aria-hidden="true">
-        <span className="eyebrow">CHAT</span>
-        <h2>Найди своих.</h2>
-        <p>Быстрый социальный мессенджер без перегруженного интерфейса.</p>
-      </section>
+  return <main className="loginCanvas">
+    <div className="loginPanel">
+      <div className="loginLogo"><ChatIcon name="chat"/></div>
       <LoginForm />
-    </main>
-  );
+    </div>
+  </main>;
 }

@@ -89,6 +89,8 @@ export type ChatSummary = {
   peer_display_name?: string;
   last_message?: ChatMessage;
   last_read_sequence: number;
+  peer_read_sequence?: number;
+  request_pending?: boolean;
   unread_count: number;
   updated_at: string;
 };
@@ -153,6 +155,7 @@ async function request(path: string, init: RequestInit = {}, retry = true): Prom
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
+    signal: init.signal ?? (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined),
     headers,
     credentials: 'include',
     cache: 'no-store'
@@ -194,6 +197,7 @@ export function refreshSession(): Promise<SessionPayload | null> {
   const expectedGeneration = credentialGeneration;
   const rotate = async (): Promise<SessionPayload | null> => {
     const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
       method: 'POST', credentials: 'include', headers: { Accept: 'application/json' }, cache: 'no-store'
     });
     // A different login/logout happened while this cookie rotation was
@@ -319,12 +323,15 @@ export async function listMessages(chatId: string, beforeSequence?: number, limi
   return payload.items;
 }
 
-export async function sendTextMessage(chatId: string, text: string, clientMessageId = crypto.randomUUID(), replyToId = ''): Promise<{ message: ChatMessage; duplicate: boolean }> {
+export async function sendTextMessage(chatId: string, text: string, clientMessageId = crypto.randomUUID(), replyToId = '', expectedSender?: string): Promise<{ message: ChatMessage; duplicate: boolean }> {
   const response = await request(`/api/v1/chats/${encodeURIComponent(chatId)}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ client_message_id: clientMessageId, text, reply_to_id: replyToId })
+    body: JSON.stringify({ client_message_id: clientMessageId, text, reply_to_id: replyToId, expected_sender_id: expectedSender })
   });
-  if (!response.ok) throw new Error(await parseError(response));
+  if (!response.ok) {
+    const permanent = [400,403,404,409,413,422].includes(response.status);
+    throw Object.assign(new Error(await parseError(response)), { permanent });
+  }
   return response.json() as Promise<{ message: ChatMessage; duplicate: boolean }>;
 }
 
