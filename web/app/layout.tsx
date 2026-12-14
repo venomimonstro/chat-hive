@@ -8,6 +8,8 @@ import './security.css';
 import './messenger.css';
 import './trust.css';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: 'CHAT — Личные сообщения',
   description: 'Лёгкий и безопасный мессенджер для личной переписки.',

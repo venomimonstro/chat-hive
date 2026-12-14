@@ -17,7 +17,7 @@ type Connection = {
   is_following: boolean;
 };
 
-async function loadConnections(username: string, mode: 'followers' | 'following'): Promise<Connection[] | null> {
+async function loadConnections(username: string, mode: 'followers' | 'following'): Promise<Connection[]> {
   let access = getAccessToken();
   if (!access) access = (await refreshSession())?.access_token ?? null;
   const headers: Record<string, string> = { Accept: 'application/json' };

@@ -81,10 +81,10 @@ if (parts.length !== 3 || parts.some((part) => !Number.isSafeInteger(Number(part
   throw new Error('Next.js must be pinned to an explicit stable version');
 }
 const [major, minor, patch] = parts.map(Number);
-const patched15 = major === 15 && (minor > 5 || (minor === 5 && patch >= 28));
+const patched15 = major === 15 && (minor > 5 || (minor === 5 && patch >= 29));
 const patched16 = major === 16 && (minor > 4 || (minor === 4 && patch >= 1));
 if (!(patched15 || patched16 || major > 16)) {
-  throw new Error('Next.js ' + version + ' predates the October 2026 security fixes. Upgrade before release.');
+  throw new Error('Next.js ' + version + ' predates the current release baseline. Upgrade before release.');
 }
 console.log('Next.js security version gate passed:', version);
 NODE
@@ -100,6 +100,7 @@ NODE
   (cd web && npm run typecheck)
   info "running frontend production build"
   (cd web && npm run build)
+  (cd web && node tests/csp-production.cjs)
 else
   fail "npm is required for a release check"
 fi

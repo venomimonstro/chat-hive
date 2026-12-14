@@ -1,5 +1,19 @@
 # CHAT Hive — первый коммерческий запуск (CORE)
 
+## Решение на 14 декабря 2026 года
+
+Следующий шаг — закрытый тест режима CORE на отдельном HTTPS-стенде. Публичный запуск пока не одобрен.
+
+| Проверка | Результат |
+| --- | --- |
+| API и база | PostgreSQL 16.16, 27 миграций, 49 таблиц, после обратного прохода 0. На отдельной чистой базе запущены штатные migrate и API. |
+| Два тестовых пользователя | Вход по локальной ссылке, создание профилей, смена языка, прямой чат, повтор отправки без дубля, запрос на переписку и чтение получателем. В базе подтверждены две записи о входе для двух сессий. SMTP не использовался. |
+| Go | go mod verify, go vet и go test -race прошли. Тесты есть у 18 из 30 пакетов. |
+| Web | npm ci, 46 тестов, TypeScript, production build. На пяти ответах проверены уникальность nonce и соответствие всех script-тегов заголовку. npm audit --omit=dev вернул 0 на дату проверки. |
+| Ограничения | Docker недоступен. Полный сценарий ops/release/check.sh остановился перед контейнерной проверкой миграций. Локальная проверка PostgreSQL выполнена отдельно. |
+
+Перед приглашением пользователей проверить доставку почты и повторный вход, отзыв сессий, аппаратные ключи, переключение аккаунтов и восстановление связи в Safari iOS, Chrome Android и двух настольных браузерах. До публичного запуска нужны результаты проверки прав доступа и конфиденциальности независимым специалистом, замеры нагрузки на целевом сервере, восстановление из зашифрованной копии и проверка оповещений. Зафиксировать результаты для конкретной ревизии в закрытом журнале релиза.
+
 ## Пользовательский объём
 Разрешено: регистрация и вход (одноразовая ссылка, Yandex ID, passkey при настройке), настройка имени и username, выбор русского/английского языка (RU по умолчанию), безопасность аккаунта, экспорт/удаление данных, **только личные текстовые переписки**, запросы от новых контактов и блокировка пользователя.
 
@@ -27,9 +41,6 @@
 Настройте production-сервер и отдельные тестовые аккаунты A и B. Для E2E задать секретные переменные окружения (`CHAT_CORE_ACCESS_TOKEN_A`, `CHAT_CORE_ACCESS_TOKEN_B`, `CHAT_CORE_USERNAME_B`, `CHAT_CORE_URL=https://...`, `CHAT_CORE_SMOKE_CONFIRM=I_AM_USING_DEDICATED_TEST_USERS`). Test отправляет реальное сообщение в B и, при необходимости, принимает запрос; **не использовать реальные клиентские аккаунты**.
 
 ```bash
-bash ops/release/prepare-lockfile.sh
-# После успешного npm ci, typecheck/build сохранить настоящий web/package-lock.json в Git
-# И обновить код на сервере до этого коммита
 CHAT_ENV=production CHAT_LAUNCH_MODE=core bash ops/core/gate.sh
 ```
 
@@ -38,7 +49,7 @@ CHAT_ENV=production CHAT_LAUNCH_MODE=core bash ops/core/gate.sh
 ## Ключевые риски
 
 - **Не E2E-шифрование:** сообщения сервером хранятся и обрабатываются в открытом виде внутри доверенной инфраструктуры. Не заявлять пользователям защиту от самого оператора до внедрения проверенного end-to-end протокола.
-- **Недостаточна проверка CSP:** Next.js сейчас использует `script-src 'unsafe-inline'`; риск XSS требует независимого тестирования и последующего CSP с nonce/hash.
+- **CSP.** Для скриптов сервер создаёт одноразовое значение nonce на каждый ответ. Встроенные стили пока разрешены. На целевом домене проверить загрузку интерфейса, авторизацию и WebSocket за прокси.
 - **Резервные копии:** проверены сценарии отказов на уровне скриптов, но шифрование вне сервера, off-site копии, ротация и восстановление по реальным данным ещё нужно документально подтвердить.
 - **Нагрузочные требования:** нельзя гарантировать стабильность, задержки и устойчивость к DDoS без результатов на реальном хосте, настройки rate limits и сетевых фильтров.
 - **Соответствие требованиям законодательства:** зависит от юрисдикции, места хранения данных, оператора сервиса, email/SMTP провайдера, пользовательских соглашений. Нужна юридическая экспертиза.
@@ -68,7 +79,7 @@ Additional changes after initial core-launch implementation:
 - POST/PUT authentication, onboarding and messaging decoders reject multiple JSON values and unexpected fields. Deletion of accounts also rejects trailing data.
 - The core two-user smoke checks that `GET /api/v1` reports `launch_mode: core` before making test writes. Even if the wrong deployment configuration disables the route filter, the smoke will refuse release.
 
-**Explicit unverified areas:** frontend `package-lock.json` is missing; the entire production build/typecheck and backend race suite have not run in this editing environment (Go toolchain local is older than the required module toolchain and network/DNS access is unavailable). Hardware Passkeys, real HTTP/CDN/browser compatibility, load characteristics, backup recovery, XSS/pentesting, operational key management, compliance, and accessibility require external sign-off. Therefore there is **no release approval** yet; do not bypass `ops/core/gate.sh`.
+Состояние локальной проверки приведено в начале документа. Приёмка на целевом сервере остаётся обязательной.
 
 ## Контролируемая симуляция атак на собственный сервер
 
