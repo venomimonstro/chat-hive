@@ -24,6 +24,8 @@ type ChatSummary struct {
 	PeerUsername     string    `json:"peer_username,omitempty"`
 	PeerDisplayName  string    `json:"peer_display_name,omitempty"`
 	LastMessage      *Message  `json:"last_message,omitempty"`
+	PeerReadSequence int64     `json:"peer_read_sequence"`
+	RequestPending   bool      `json:"request_pending"`
 	LastReadSequence int64     `json:"last_read_sequence"`
 	UnreadCount      int64     `json:"unread_count"`
 	UpdatedAt        time.Time `json:"updated_at"`

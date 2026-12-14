@@ -261,7 +261,7 @@ func (s *PostgresStore) SetPlatformFlag(ctx context.Context, key string, enabled
 }
 
 func (s *PostgresStore) BetaReadiness(ctx context.Context) (BetaReadiness, error) {
-	var result BetaReadiness
+	result := BetaReadiness{DisabledFeatures: []string{}}
 	err := s.pool.QueryRow(ctx, `
 		SELECT
 			(SELECT count(*)
@@ -433,7 +433,7 @@ func (s *PostgresStore) ProductMetrics(ctx context.Context, days int) (ProductMe
 }
 
 func (s *PostgresStore) SecuritySummary(ctx context.Context) (SecuritySummary, error) {
-	var result SecuritySummary
+	result := SecuritySummary{TopTypes1h: []SecurityCounter{}, TopIPs1h: []SecurityCounter{}}
 	err := s.pool.QueryRow(ctx, `
 		SELECT
 			count(*) FILTER (WHERE severity='critical' AND created_at >= now()-interval '15 minutes'),

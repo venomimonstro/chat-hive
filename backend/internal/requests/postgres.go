@@ -35,7 +35,7 @@ func (s *PostgresStore) List(ctx context.Context, userID string, limit int) ([]I
 		FROM requester r
 		JOIN chats c ON c.id=r.chat_id
 		JOIN profiles p ON p.user_id=r.requested_by
-		LEFT JOIN LATERAL (
+		JOIN LATERAL (
 			SELECT body,created_at FROM messages WHERE chat_id=r.chat_id AND sender_id=r.requested_by AND deleted_at IS NULL ORDER BY sequence DESC LIMIT 1
 		) m ON TRUE
 		WHERE NOT EXISTS(

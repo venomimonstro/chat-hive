@@ -1,0 +1,6 @@
+.env*
+*.key
+*.pem
+bin
+coverage.out
+*.log

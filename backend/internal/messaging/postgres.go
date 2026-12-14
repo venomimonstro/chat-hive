@@ -111,12 +111,17 @@ func (s *PostgresStore) EnsureDirectChat(ctx context.Context, userID, peerUserna
 	if err := tx.Commit(ctx); err != nil {
 		return ChatSummary{}, err
 	}
-	return ChatSummary{ChatID: chatID, Kind: "direct", PeerUsername: username, PeerDisplayName: displayName, UpdatedAt: updatedAt}, nil
+	return ChatSummary{ChatID: chatID, Kind: "direct", RequestPending: requestState == "pending", PeerUsername: username, PeerDisplayName: displayName, UpdatedAt: updatedAt}, nil
 }
 
 func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int, beforeUpdatedAt string) ([]ChatSummary, error) {
 	const query = `
 		SELECT c.id::text, c.kind, c.title, c.updated_at, cm.last_read_sequence,
+               CASE WHEN d.request_state='accepted' AND NOT EXISTS (
+                 SELECT 1 FROM user_blocks b WHERE (b.blocker_id=d.user_low AND b.blocked_id=d.user_high)
+                 OR (b.blocker_id=d.user_high AND b.blocked_id=d.user_low)
+               ) THEN COALESCE(other.last_read_sequence,0) ELSE 0 END,
+               COALESCE(d.request_state='pending',false),
 		       COALESCE(peer.username,''), COALESCE(peer.display_name,''),
 		       COALESCE((
 				SELECT count(*) FROM messages um
@@ -128,7 +133,9 @@ func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int,
 		FROM chat_members cm
 		JOIN chats c ON c.id=cm.chat_id
 		LEFT JOIN direct_chat_pairs d ON d.chat_id=c.id
-		LEFT JOIN profiles peer ON peer.user_id = CASE WHEN d.user_low=$1::uuid THEN d.user_high ELSE d.user_low END
+		LEFT JOIN chat_members other ON other.chat_id=d.chat_id AND other.left_at IS NULL
+               AND other.user_id=CASE WHEN d.user_low=$1::uuid THEN d.user_high ELSE d.user_low END
+        LEFT JOIN profiles peer ON peer.user_id = CASE WHEN d.user_low=$1::uuid THEN d.user_high ELSE d.user_low END
 		LEFT JOIN LATERAL (SELECT m.* FROM messages m WHERE m.chat_id=c.id ORDER BY m.sequence DESC LIMIT 1) lm ON TRUE
 		WHERE cm.user_id=$1::uuid AND cm.left_at IS NULL
           AND (NOT $4::boolean OR c.kind='direct')
@@ -149,7 +156,7 @@ func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int,
 		var lastType, lastBody, replyTo *string
 		var createdAt *time.Time
 		var editedAt, deletedAt *time.Time
-		if err := rows.Scan(&item.ChatID, &item.Kind, &item.Title, &item.UpdatedAt, &item.LastReadSequence,
+		if err := rows.Scan(&item.ChatID, &item.Kind, &item.Title, &item.UpdatedAt, &item.LastReadSequence, &item.PeerReadSequence, &item.RequestPending,
 			&item.PeerUsername, &item.PeerDisplayName, &item.UnreadCount,
 			&lastID, &lastChatID, &lastSenderID, &lastClientID, &lastSequence, &lastType,
 			&lastBody, &replyTo, &createdAt, &editedAt, &deletedAt); err != nil {
@@ -206,6 +213,15 @@ func (s *PostgresStore) SendText(ctx context.Context, input SendInput) (Message,
 			return Message{}, false, ErrChatNotFound
 		}
 	}
+	var kind string
+	const memberLock = `SELECT c.kind FROM chats c JOIN chat_members cm ON cm.chat_id=c.id WHERE c.id=$1::uuid AND cm.user_id=$2::uuid AND cm.left_at IS NULL FOR UPDATE OF c`
+	if err := tx.QueryRow(ctx, memberLock, input.ChatID, input.UserID).Scan(&kind); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Message{}, false, ErrChatNotFound
+		}
+		return Message{}, false, err
+	}
+	// Serialize retries before checking idempotency, including pending invitations.
 	if existing, found, err := findMessageByClientID(ctx, tx, input.UserID, input.ClientMessageID); err != nil {
 		return Message{}, false, err
 	} else if found {
@@ -215,14 +231,6 @@ func (s *PostgresStore) SendText(ctx context.Context, input SendInput) (Message,
 		return existing, true, nil
 	}
 
-	var kind string
-	const memberLock = `SELECT c.kind FROM chats c JOIN chat_members cm ON cm.chat_id=c.id WHERE c.id=$1::uuid AND cm.user_id=$2::uuid AND cm.left_at IS NULL FOR UPDATE OF c`
-	if err := tx.QueryRow(ctx, memberLock, input.ChatID, input.UserID).Scan(&kind); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Message{}, false, ErrChatNotFound
-		}
-		return Message{}, false, err
-	}
 	if kind == "direct" {
 		var blocked bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM direct_chat_pairs d JOIN user_blocks b ON (b.blocker_id=d.user_low AND b.blocked_id=d.user_high) OR (b.blocker_id=d.user_high AND b.blocked_id=d.user_low) WHERE d.chat_id=$1::uuid)`, input.ChatID).Scan(&blocked); err != nil {

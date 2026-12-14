@@ -104,12 +104,19 @@ func (h *HTTPHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		ExpectedSender  string `json:"expected_sender_id"`
 		ClientMessageID string `json:"client_message_id"`
 		Text            string `json:"text"`
 		ReplyToID       string `json:"reply_to_id"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
+	// A queued send can outlive a session or cross-tab cookie rotation.
+	// The hint may only narrow access. Identity always comes from the session.
+	if body.ExpectedSender != "" && body.ExpectedSender != session.UserID {
+		writeError(w, http.StatusConflict, "account_changed", "Account changed")
 		return
 	}
 	message, duplicate, err := h.service.SendText(r.Context(), SendInput{
