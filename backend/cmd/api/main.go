@@ -157,6 +157,8 @@ func main() {
 	app.SetCoreLaunch(coreLaunch)
 	// These routes are the whole first-release public product. Keep them
 	// registered even if optional future integrations are misconfigured.
+	calls := identity.NewCodeCall(pool, os.Getenv("CHAT_INTEGRATION_KEY"))
+	app.Register(func(mux *http.ServeMux) { identityHTTP.RegisterCalls(mux, calls); adminHTTP.RegisterCalls(mux, calls) })
 	app.Register(identityHTTP.Register)
 	app.Register(accountDataHTTP.Register)
 	app.Register(preferencesHTTP.Register)

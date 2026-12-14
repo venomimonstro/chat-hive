@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import {PhoneLogin} from './PhoneLogin';
+import {phoneEnabled} from '../../lib/api';
 import { Button, Surface } from '../../components/ui';
 import { startEmailLogin, startYandexLogin } from '../../lib/api';
 import { rememberReturnTo } from '../../lib/returnTo';
@@ -10,7 +12,10 @@ import { recordGrowthEvent } from '../../lib/growth';
 import { useLanguage } from '../../lib/language';
 
 export function LoginForm() {
-  const { t } = useLanguage();
+  const { t,language } = useLanguage();
+  const [available,setAvailable]=useState(false);
+  const [phone,setPhone]=useState(false);
+  useEffect(()=>{void phoneEnabled().then(setAvailable).catch(()=>setAvailable(false));},[]);
   const params = useSearchParams();
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'yandex' | 'passkey'>('idle');
@@ -79,6 +84,8 @@ export function LoginForm() {
     <Surface className="authCard">
       <span className="eyebrow">CHAT</span>
       <h1>{t.login}</h1>
+      {phone ? <PhoneLogin en={language==='en'} close={()=>setPhone(false)}/> : <>
+      {available&&<Button fullWidth disabled={status!=='idle'} onClick={()=>setPhone(true)}>{language==='en'?'Sign in by phone':'Войти по номеру телефона'}</Button>}
       <p>{t.loginIntro}</p>
       <form className="authForm" onSubmit={submit}>
         <label>
@@ -106,6 +113,7 @@ export function LoginForm() {
       <Button variant="secondary" fullWidth disabled={status !== 'idle'} onClick={loginWithYandex}>
         {status === 'yandex' ? t.openingYandex : t.yandex}
       </Button>
+      </>}
       <small>{t.terms}</small>
     </Surface>
   );

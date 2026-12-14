@@ -5,6 +5,7 @@ export function AdminNav({roles}:{roles:string[]}) {
   const active = usePathname();
   const owner = roles.includes('owner');
   const links = [
+    ['/admin/integrations','Интеграции',owner],
     ['/admin/product','Обзор',owner],
     ['/admin/security','Безопасность',owner || roles.includes('security')],
     ['/admin/moderation','Модерация',owner || roles.some(role=>['moderator','senior_moderator','legal','security'].includes(role))],

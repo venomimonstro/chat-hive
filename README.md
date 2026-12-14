@@ -18,3 +18,5 @@ CHAT is a mobile-first social messenger focused on fast communication, social di
 Chromium screenshots use synthetic conversations and dashboard metrics. They do not represent live accounts or launch readiness.
 
 [Desktop](docs/screens/desktop.png) · [Mobile conversation](docs/screens/mobile.png) · [Inbox](docs/screens/phone-list.png) · [Login](docs/screens/login.png) · [Admin](docs/screens/admin.png)
+
+[Настройка входа по звонку SMS.ru](docs/SMSRU.md)

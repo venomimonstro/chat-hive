@@ -172,6 +172,9 @@ func (s *Service) CompleteEmailLogin(ctx context.Context, rawToken, userAgent, r
 }
 
 func (s *Service) CreateSessionForUser(ctx context.Context, userID, userAgent, requestIP string) (SessionTokens, error) {
+	return s.sessionForMethod(ctx, userID, userAgent, requestIP, "passkey")
+}
+func (s *Service) sessionForMethod(ctx context.Context, userID, userAgent, requestIP, method string) (SessionTokens, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return SessionTokens{}, ErrInvalidSession
@@ -182,9 +185,9 @@ func (s *Service) CreateSessionForUser(ctx context.Context, userID, userAgent, r
 		return SessionTokens{}, err
 	}
 	tokens.UserID = userID
-	tokens.AuthMethod = "passkey"
+	tokens.AuthMethod = method
 	sessionID, err := s.store.CreateSession(ctx, CreateSessionInput{
-		AuthMethod:       "passkey",
+		AuthMethod:       method,
 		UserID:           userID,
 		AccessTokenHash:  accessHash,
 		RefreshTokenHash: refreshHash,

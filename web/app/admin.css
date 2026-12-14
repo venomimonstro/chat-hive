@@ -95,3 +95,9 @@
 .adminContent .adminReadinessHeader{flex-wrap:wrap}
 .adminReadinessHeader>strong{border-radius:16px;background:var(--color-bg);padding:7px 12px}
 .adminContent .adminProductFunnel p{color:var(--color-muted);font-size:14px}
+.smsPanel{display:grid;gap:16px;max-width:640px;line-height:1.5}
+.smsPanel h2,.smsPanel p{margin:0}
+.smsPanel p,.smsPanel small{color:var(--color-muted)}
+.smsPanel input:not([type=checkbox]){display:block;width:100%;margin-top:7px;padding:13px;font-size:16px;background:var(--color-bg);color:inherit;border:1px solid var(--color-line);border-radius:12px}
+.smsPanel input[type=checkbox]{width:19px;height:19px;vertical-align:middle}
+.smsPanel a{color:var(--color-accent)}

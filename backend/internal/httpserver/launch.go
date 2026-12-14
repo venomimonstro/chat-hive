@@ -30,6 +30,9 @@ func coreAPIAllowed(method, path string) bool {
 	}
 	switch fragments[0] {
 	case "admin":
+		if path == "/api/v1/admin/integrations/smsru" {
+			return match(http.MethodGet, http.MethodPut)
+		}
 		// Keep administrative routes explicitly enumerated. These handlers
 		// separately require privileged passkey sessions and role checks.
 		// Adding a new admin handler must not silently widen core access.
@@ -59,6 +62,12 @@ func coreAPIAllowed(method, path string) bool {
 	case "growth":
 		return len(fragments) == 2 && fragments[1] == "events" && match(http.MethodPost)
 	case "auth":
+		if path == "/api/v1/auth/phone" {
+			return match(http.MethodGet)
+		}
+		if path == "/api/v1/auth/phone/start" || path == "/api/v1/auth/phone/complete" {
+			return match(http.MethodPost)
+		}
 		// Explicit endpoints only; newly added authentication methods must
 		// not become available in the limited launch accidentally.
 		switch {

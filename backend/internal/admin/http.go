@@ -3,6 +3,8 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -335,4 +337,31 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *identity.CodeCall) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		p, ok := h.privilegedPrincipal(w, r, "owner")
+		if !ok {
+			return
+		}
+		if r.Method == "PUT" {
+			var u identity.CallUpdate
+			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+			d.DisallowUnknownFields()
+			if d.Decode(&u) != nil || d.Decode(new(any)) != io.EOF || c.Update(r.Context(), u) != nil {
+				writeError(w, 400, "invalid_settings", "Проверьте ключ и суточный лимит")
+				return
+			}
+			h.audit(r, p, "code_call_update", "integration", "smsru", fmt.Sprintf("enabled=%t limit=%d replaced=%t removed=%t", u.Enabled, u.Limit, u.APIID != "", u.Remove))
+		}
+		s, err := c.Settings(r.Context())
+		if err != nil {
+			writeError(w, 503, "unavailable", "Настройки недоступны")
+			return
+		}
+		writeJSON(w, 200, s)
+	}
+	mux.HandleFunc("GET /api/v1/admin/integrations/smsru", handler)
+	mux.HandleFunc("PUT /api/v1/admin/integrations/smsru", handler)
 }

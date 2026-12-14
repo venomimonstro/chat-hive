@@ -11,6 +11,8 @@ func TestCoreLaunchRouteAllowlist(t *testing.T) {
 		{"GET", "/health/ready"}, {"GET", "/api/v1/auth/session"},
 		{"POST", "/api/v1/auth/email/start"}, {"POST", "/api/v1/auth/refresh"},
 		{"GET", "/api/v1/admin/me"},
+		{"GET", "/api/v1/admin/integrations/smsru"}, {"PUT", "/api/v1/admin/integrations/smsru"},
+		{"GET", "/api/v1/auth/phone"}, {"POST", "/api/v1/auth/phone/start"}, {"POST", "/api/v1/auth/phone/complete"},
 		{"GET", "/api/v1/admin/security/alerts"},
 		{"POST", "/api/v1/admin/security/alerts/17/ack"},
 		{"GET", "/api/v1/admin/product/metrics"},

@@ -20,7 +20,7 @@ let credentialGeneration = 0;
 // authenticated GETs on every navigation. Explicit credential changes clear it.
 type CurrentSession = {
   user_id: string; session_id: string;
-  auth_method: 'legacy' | 'email' | 'yandex' | 'passkey'; expires_at: string
+  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey'; expires_at: string
 };
 let sessionLookup: Promise<CurrentSession | null> | null = null;
 let sessionUntil = 0;
@@ -30,14 +30,14 @@ const SESSION_LOOKUP_TTL_MS = 8_000;
 type SessionPayload = {
   user_id: string;
   session_id: string;
-  auth_method: 'legacy' | 'email' | 'yandex' | 'passkey';
+  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey';
   access_token: string;
   access_expires_at: string;
 };
 
 export type DeviceSession = {
   session_id: string;
-  auth_method: 'legacy' | 'email' | 'yandex' | 'passkey';
+  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey';
   user_agent: string;
   last_ip: string;
   created_at: string;
@@ -413,4 +413,21 @@ export async function saveLanguagePreference(language: Language): Promise<Langua
   if (!response.ok) throw new Error(await parseError(response));
   const data = await response.json() as { language: string };
   return data.language === 'en' ? 'en' : 'ru';
+}
+
+export async function phoneEnabled() {
+  const res = await request('/api/v1/auth/phone', {}, false);
+  return res.ok && (await res.json()).enabled === true;
+}
+
+export async function requestCall(phone: string): Promise<string> {
+  const res = await request('/api/v1/auth/phone/start', {method:'POST', body:JSON.stringify({phone})}, false);
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()).challenge;
+}
+
+export async function confirmCall(challenge: string, code: string) {
+  const res = await request('/api/v1/auth/phone/complete', {method:'POST',body:JSON.stringify({challenge,code})}, false);
+  if (!res.ok) throw new Error(await parseError(res));
+  setAccessToken((await res.json()).access_token);
 }

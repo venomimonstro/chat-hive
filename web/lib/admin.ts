@@ -237,3 +237,12 @@ export async function decideModerationCase(caseId: string, decision: 'resolve' |
     throw new Error(payload?.error?.message ?? 'Не удалось завершить кейс');
   }
 }
+
+export type SMSSettings = {
+  enabled:boolean; configured:boolean; vault_ready:boolean; daily_limit:number; today:number; failures:number
+};
+export async function smsSettings(update?: {enabled:boolean;daily_limit:number;api_id:string;remove:boolean}): Promise<SMSSettings> {
+  const response = await call('/api/v1/admin/integrations/smsru',update ? {method:'PUT',body:JSON.stringify(update)} : {});
+  if (!response.ok) throw new Error(response.status===404 ? 'Доступно только владельцу' : 'Проверьте ключ и лимит звонков');
+  return response.json();
+}
