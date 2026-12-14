@@ -27,7 +27,7 @@ type HTTPHandler struct {
 	tickets       *TicketManager
 	logger        *slog.Logger
 	originPattern string
-	originScheme string
+	originScheme  string
 }
 
 func NewHTTPHandler(auth *identity.Service, hub *Hub, logger *slog.Logger, allowedOrigin string) *HTTPHandler {
@@ -57,7 +57,7 @@ func (h *HTTPHandler) issueTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"ticket": ticket,
+		"ticket":     ticket,
 		"expires_at": expires,
 		"expires_in": int(time.Until(expires).Seconds()),
 	})
@@ -65,20 +65,20 @@ func (h *HTTPHandler) issueTicket(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) connect(w http.ResponseWriter, r *http.Request) {
 	// Reject foreign browser origins before consuming one-use tickets.
-    origin := strings.TrimSpace(r.Header.Get("Origin"))
-    // CHAT core supports browser WebSocket sessions only. An absent Origin
-    // must never bypass the allowlist via native/scripted clients possessing
-    // a leaked or misdirected short-lived websocket ticket.
-    parsed, err := url.Parse(origin)
-    if origin == "" || err != nil || parsed.Host == "" ||
-        h.originPattern == "" || h.originScheme == "" ||
-        !strings.EqualFold(parsed.Host,h.originPattern) ||
-        parsed.Scheme != h.originScheme || parsed.User != nil ||
-        parsed.Path != "" || parsed.RawQuery != "" ||
-        parsed.Fragment != "" || parsed.Opaque != "" {
-        writeError(w,http.StatusForbidden,"invalid_origin","Origin is not allowed")
-        return
-    }
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	// CHAT core supports browser WebSocket sessions only. An absent Origin
+	// must never bypass the allowlist via native/scripted clients possessing
+	// a leaked or misdirected short-lived websocket ticket.
+	parsed, err := url.Parse(origin)
+	if origin == "" || err != nil || parsed.Host == "" ||
+		h.originPattern == "" || h.originScheme == "" ||
+		!strings.EqualFold(parsed.Host, h.originPattern) ||
+		parsed.Scheme != h.originScheme || parsed.User != nil ||
+		parsed.Path != "" || parsed.RawQuery != "" ||
+		parsed.Fragment != "" || parsed.Opaque != "" {
+		writeError(w, http.StatusForbidden, "invalid_origin", "Origin is not allowed")
+		return
+	}
 	userID, ok := h.tickets.Consume(strings.TrimSpace(r.URL.Query().Get("ticket")))
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "invalid_ticket", "Realtime ticket is invalid or expired")
@@ -97,9 +97,9 @@ func (h *HTTPHandler) connect(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(4 << 10)
 
-    ctx, cancel := context.WithTimeout(context.Background(),maxRealtimeConnectionAge)
-    defer cancel()
-    client := &Client{UserID:userID,Send:make(chan Event,64)}
+	ctx, cancel := context.WithTimeout(context.Background(), maxRealtimeConnectionAge)
+	defer cancel()
+	client := &Client{UserID: userID, Send: make(chan Event, 64)}
 	h.hub.Register(client)
 	connectedAt := time.Now()
 	h.logger.Info("realtime_connected", "connections", h.hub.Metrics().Connections)

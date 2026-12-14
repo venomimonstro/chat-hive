@@ -11,15 +11,21 @@ func (s *PostgresStore) ListReactionBatch(ctx context.Context, userID string, me
 		WHERE mr.message_id::text=ANY($2::text[])
 		GROUP BY mr.message_id,mr.reaction
 		ORDER BY mr.message_id,count(*) DESC,mr.reaction ASC`, userID, messageIDs)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 	result := make(ReactionBatch, len(messageIDs))
-	for _, id := range messageIDs { result[id] = []ReactionSummary{} }
+	for _, id := range messageIDs {
+		result[id] = []ReactionSummary{}
+	}
 	for rows.Next() {
 		var messageID string
 		var item ReactionSummary
-		if err := rows.Scan(&messageID,&item.Reaction,&item.Count,&item.Mine); err != nil { return nil,err }
-		result[messageID] = append(result[messageID],item)
+		if err := rows.Scan(&messageID, &item.Reaction, &item.Count, &item.Mine); err != nil {
+			return nil, err
+		}
+		result[messageID] = append(result[messageID], item)
 	}
 	return result, rows.Err()
 }

@@ -20,40 +20,54 @@ func (s *PostgresStore) List(ctx context.Context, userID string, limit int) ([]N
 		WHERE n.user_id=$1::uuid
 		ORDER BY n.created_at DESC,n.id DESC
 		LIMIT $2`, userID, limit)
-	if err != nil { return nil, 0, err }
+	if err != nil {
+		return nil, 0, err
+	}
 	defer rows.Close()
 	items := make([]Notification, 0, limit)
 	for rows.Next() {
 		var item Notification
-		if err := rows.Scan(&item.ID,&item.Kind,&item.ActorID,&item.ActorUsername,&item.EntityType,&item.EntityID,&item.Title,&item.Body,&item.ReadAt,&item.CreatedAt); err != nil { return nil,0,err }
-		items = append(items,item)
+		if err := rows.Scan(&item.ID, &item.Kind, &item.ActorID, &item.ActorUsername, &item.EntityType, &item.EntityID, &item.Title, &item.Body, &item.ReadAt, &item.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil { return nil,0,err }
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
 	var unread int64
-	if err := s.pool.QueryRow(ctx, `SELECT count(*)::bigint FROM notifications WHERE user_id=$1::uuid AND read_at IS NULL`, userID).Scan(&unread); err != nil { return nil,0,err }
-	return items,unread,nil
+	if err := s.pool.QueryRow(ctx, `SELECT count(*)::bigint FROM notifications WHERE user_id=$1::uuid AND read_at IS NULL`, userID).Scan(&unread); err != nil {
+		return nil, 0, err
+	}
+	return items, unread, nil
 }
 
 func (s *PostgresStore) MarkRead(ctx context.Context, userID, notificationID string) error {
-	result,err:=s.pool.Exec(ctx,`UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE id=$1::uuid AND user_id=$2::uuid`,notificationID,userID)
-	if err!=nil{return err}
-	if result.RowsAffected()!=1{return ErrNotFound}
+	result, err := s.pool.Exec(ctx, `UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE id=$1::uuid AND user_id=$2::uuid`, notificationID, userID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return ErrNotFound
+	}
 	return nil
 }
 
 func (s *PostgresStore) MarkAllRead(ctx context.Context, userID string) error {
-	_,err:=s.pool.Exec(ctx,`UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE user_id=$1::uuid AND read_at IS NULL`,userID)
+	_, err := s.pool.Exec(ctx, `UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE user_id=$1::uuid AND read_at IS NULL`, userID)
 	return err
 }
 
 func (s *PostgresStore) Emit(ctx context.Context, input EmitInput) error {
 	var dedupe any
-	if input.DedupeKey != "" { dedupe = input.DedupeKey }
+	if input.DedupeKey != "" {
+		dedupe = input.DedupeKey
+	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO notifications(user_id,kind,actor_id,entity_type,entity_id,title,body,dedupe_key)
 		VALUES($1::uuid,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8)
 		ON CONFLICT (user_id,dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-		input.UserID,input.Kind,input.ActorID,input.EntityType,input.EntityID,input.Title,input.Body,dedupe,
+		input.UserID, input.Kind, input.ActorID, input.EntityType, input.EntityID, input.Title, input.Body, dedupe,
 	)
 	return err
 }
@@ -68,15 +82,19 @@ func (s *PostgresStore) UpsertPushSubscription(ctx context.Context, input PushSu
 			user_agent=EXCLUDED.user_agent,
 			last_seen_at=now(),
 			revoked_at=NULL`,
-		input.UserID,input.Endpoint,input.P256DH,input.Auth,input.UserAgent,
+		input.UserID, input.Endpoint, input.P256DH, input.Auth, input.UserAgent,
 	)
 	return err
 }
 
 func (s *PostgresStore) RevokePushSubscription(ctx context.Context, userID, endpoint string) error {
 	result, err := s.pool.Exec(ctx, `UPDATE push_subscriptions SET revoked_at=now() WHERE user_id=$1::uuid AND endpoint=$2 AND revoked_at IS NULL`, userID, endpoint)
-	if err != nil { return err }
-	if result.RowsAffected() == 0 { return ErrNotFound }
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return nil
 }
 

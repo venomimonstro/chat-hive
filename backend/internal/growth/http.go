@@ -44,9 +44,13 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) record(w http.ResponseWriter, r *http.Request) {
 	session, present, ok := h.guard.Optional(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	userID := ""
-	if present { userID = session.UserID }
+	if present {
+		userID = session.UserID
+	}
 
 	var body struct {
 		EventName     string `json:"event_name"`
@@ -100,24 +104,41 @@ func validObjectType(value string) bool {
 
 func normalizeSource(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" { return "" }
-	if len(raw) > 256 { raw = raw[:256] }
+	if raw == "" {
+		return ""
+	}
+	if len(raw) > 256 {
+		raw = raw[:256]
+	}
 	parsed, err := url.Parse(raw)
 	if err == nil && parsed.Hostname() != "" {
 		host := strings.ToLower(parsed.Hostname())
-		if len(host) > 64 { host = host[:64] }
+		if len(host) > 64 {
+			host = host[:64]
+		}
 		return host
 	}
 	raw = strings.ToLower(raw)
-	if len(raw) > 64 { raw = raw[:64] }
+	if len(raw) > 64 {
+		raw = raw[:64]
+	}
 	return raw
 }
 
 func looksLikeUUID(value string) bool {
-	if len(value) != 36 { return false }
+	if len(value) != 36 {
+		return false
+	}
 	for i, char := range value {
-		if i == 8 || i == 13 || i == 18 || i == 23 { if char != '-' { return false }; continue }
-		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) { return false }
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if char != '-' {
+				return false
+			}
+			continue
+		}
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
 	}
 	return true
 }

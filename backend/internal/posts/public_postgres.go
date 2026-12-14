@@ -92,8 +92,8 @@ func (s *PostgresStore) ListPublicReplies(ctx context.Context, postID string, li
 	for rows.Next() {
 		var reply Reply
 		if err := rows.Scan(
-			&reply.ID,&reply.PostID,&reply.AuthorID,&reply.AuthorUsername,
-			&reply.AuthorName,&reply.Body,&reply.CreatedAt,&reply.Mine,
+			&reply.ID, &reply.PostID, &reply.AuthorID, &reply.AuthorUsername,
+			&reply.AuthorName, &reply.Body, &reply.CreatedAt, &reply.Mine,
 		); err != nil {
 			return nil, err
 		}

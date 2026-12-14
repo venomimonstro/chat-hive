@@ -10,7 +10,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type PostgresStore struct{ pool *pgxpool.Pool; coreOnly bool }
+type PostgresStore struct {
+	pool     *pgxpool.Pool
+	coreOnly bool
+}
+
 func (s *PostgresStore) SetCoreOnly(enabled bool) { s.coreOnly = enabled }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
@@ -194,11 +198,15 @@ func (s *PostgresStore) SendText(ctx context.Context, input SendInput) (Message,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if s.coreOnly {
-        var direct bool
-        if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chats WHERE id=$1::uuid AND kind='direct')`, input.ChatID).Scan(&direct); err != nil { return Message{},false,err }
-        if !direct { return Message{},false,ErrChatNotFound }
-    }
-    if existing, found, err := findMessageByClientID(ctx, tx, input.UserID, input.ClientMessageID); err != nil {
+		var direct bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chats WHERE id=$1::uuid AND kind='direct')`, input.ChatID).Scan(&direct); err != nil {
+			return Message{}, false, err
+		}
+		if !direct {
+			return Message{}, false, ErrChatNotFound
+		}
+	}
+	if existing, found, err := findMessageByClientID(ctx, tx, input.UserID, input.ClientMessageID); err != nil {
 		return Message{}, false, err
 	} else if found {
 		if existing.ChatID != input.ChatID {

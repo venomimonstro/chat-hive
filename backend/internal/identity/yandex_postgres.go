@@ -24,7 +24,9 @@ func (s *PostgresStore) ConsumeOAuthState(ctx context.Context, provider string, 
 		WHERE provider = $1 AND state_hash = $2 AND consumed_at IS NULL AND expires_at > $3
 		RETURNING code_verifier`
 	if err := s.pool.QueryRow(ctx, query, provider, stateHash, now, now).Scan(&verifier); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) { return "", ErrOAuthState }
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrOAuthState
+		}
 		return "", err
 	}
 	return verifier, nil
@@ -32,16 +34,22 @@ func (s *PostgresStore) ConsumeOAuthState(ctx context.Context, provider string, 
 
 func (s *PostgresStore) ResolveYandexIdentity(ctx context.Context, subject, email string, now time.Time) (string, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var userID string
 	err = tx.QueryRow(ctx, `SELECT user_id::text FROM user_identities WHERE provider = 'yandex' AND provider_subject = $1`, subject).Scan(&userID)
 	if err == nil {
-		if err := tx.Commit(ctx); err != nil { return "", err }
+		if err := tx.Commit(ctx); err != nil {
+			return "", err
+		}
 		return userID, nil
 	}
-	if !errors.Is(err, pgx.ErrNoRows) { return "", err }
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
 
 	if err := tx.QueryRow(ctx, `INSERT INTO users DEFAULT VALUES RETURNING id::text`).Scan(&userID); err != nil {
 		return "", fmt.Errorf("create yandex user: %w", err)
@@ -52,6 +60,8 @@ func (s *PostgresStore) ResolveYandexIdentity(ctx context.Context, subject, emai
 	if _, err := tx.Exec(ctx, insertIdentity, userID, subject, email, now); err != nil {
 		return "", fmt.Errorf("create yandex identity: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil { return "", err }
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
 	return userID, nil
 }

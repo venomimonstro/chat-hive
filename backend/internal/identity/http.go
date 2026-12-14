@@ -2,8 +2,8 @@ package identity
 
 import (
 	"encoding/json"
-	"io"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,10 +25,12 @@ func NewHTTPHandler(service *Service, logger *slog.Logger, secureCookie bool) *H
 	return &HTTPHandler{service: service, logger: logger, secureCookie: secureCookie, clientIP: directClientIP}
 }
 
-func (h *HTTPHandler) SetYandexOAuth(yandex *YandexOAuth) { h.yandex = yandex }
+func (h *HTTPHandler) SetYandexOAuth(yandex *YandexOAuth)         { h.yandex = yandex }
 func (h *HTTPHandler) SetPasskeyService(passkeys *PasskeyService) { h.passkeys = passkeys }
 func (h *HTTPHandler) SetClientIPResolver(resolve func(*http.Request) string) {
-	if resolve != nil { h.clientIP = resolve }
+	if resolve != nil {
+		h.clientIP = resolve
+	}
 }
 
 func (h *HTTPHandler) Register(mux *http.ServeMux) {
@@ -151,7 +153,9 @@ func (h *HTTPHandler) listPasskeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, ok := h.authenticateRequest(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	items, err := h.passkeys.ListCredentials(r.Context(), session.UserID)
 	if err != nil {
 		h.logger.Error("list passkeys failed", "error", err, "user_id", session.UserID)
@@ -167,7 +171,9 @@ func (h *HTTPHandler) deletePasskey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, ok := h.authenticateRequest(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if err := h.passkeys.AuthorizeCredentialManagement(r.Context(), session.UserID, session.AuthMethod); err != nil {
 		if errors.Is(err, ErrPasskeyStepUp) {
 			writeAPIError(w, http.StatusForbidden, "passkey_required", "Passkey sign-in is required to manage passkeys")
@@ -196,7 +202,9 @@ func (h *HTTPHandler) beginPasskeyRegistration(w http.ResponseWriter, r *http.Re
 		return
 	}
 	session, ok := h.authenticateRequest(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if err := h.passkeys.AuthorizeCredentialManagement(r.Context(), session.UserID, session.AuthMethod); err != nil {
 		if errors.Is(err, ErrPasskeyStepUp) {
 			writeAPIError(w, http.StatusForbidden, "passkey_required", "Passkey sign-in is required to manage passkeys")
@@ -222,7 +230,9 @@ func (h *HTTPHandler) finishPasskeyRegistration(w http.ResponseWriter, r *http.R
 		return
 	}
 	session, ok := h.authenticateRequest(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if err := h.passkeys.AuthorizeCredentialManagement(r.Context(), session.UserID, session.AuthMethod); err != nil {
 		if errors.Is(err, ErrPasskeyStepUp) {
 			writeAPIError(w, http.StatusForbidden, "passkey_required", "Passkey sign-in is required to manage passkeys")
@@ -441,12 +451,14 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-    if err := decoder.Decode(destination); err != nil { return err }
-    var trailing any
-    if err := decoder.Decode(&trailing); err != io.EOF {
-        return errors.New("request must contain exactly one JSON value")
-    }
-    return nil
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return errors.New("request must contain exactly one JSON value")
+	}
+	return nil
 }
 
 func writeAPIError(w http.ResponseWriter, status int, code, message string) {

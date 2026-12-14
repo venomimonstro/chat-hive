@@ -8,10 +8,12 @@ import (
 
 type captureStore struct{ subscribed PushSubscriptionInput }
 
-func (s *captureStore) List(context.Context, string, int) ([]Notification, int64, error) { return nil, 0, nil }
+func (s *captureStore) List(context.Context, string, int) ([]Notification, int64, error) {
+	return nil, 0, nil
+}
 func (s *captureStore) MarkRead(context.Context, string, string) error { return nil }
-func (s *captureStore) MarkAllRead(context.Context, string) error { return nil }
-func (s *captureStore) Emit(context.Context, EmitInput) error { return nil }
+func (s *captureStore) MarkAllRead(context.Context, string) error      { return nil }
+func (s *captureStore) Emit(context.Context, EmitInput) error          { return nil }
 func (s *captureStore) UpsertPushSubscription(_ context.Context, in PushSubscriptionInput) error {
 	s.subscribed = in
 	return nil
@@ -36,10 +38,14 @@ func TestPushSubscriptionRejectsUnsafeDestinations(t *testing.T) {
 			err := service.SubscribePush(context.Background(), PushSubscriptionInput{
 				UserID: "user-id", Endpoint: endpoint, P256DH: "public-key", Auth: "shared-secret",
 			})
-			if !errors.Is(err, ErrInvalid) { t.Fatalf("expected invalid endpoint %q, got %v", endpoint, err) }
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("expected invalid endpoint %q, got %v", endpoint, err)
+			}
 		})
 	}
-	if store.subscribed.Endpoint != "" { t.Fatal("unsafe subscription reached persistence") }
+	if store.subscribed.Endpoint != "" {
+		t.Fatal("unsafe subscription reached persistence")
+	}
 }
 
 func TestPushSubscriptionAcceptsVendorHTTPS(t *testing.T) {
@@ -48,6 +54,10 @@ func TestPushSubscriptionAcceptsVendorHTTPS(t *testing.T) {
 	endpoint := "https://fcm.googleapis.com/fcm/send/abcdef"
 	if err := service.SubscribePush(context.Background(), PushSubscriptionInput{
 		UserID: "user-id", Endpoint: endpoint, P256DH: "key", Auth: "auth",
-	}); err != nil { t.Fatal(err) }
-	if store.subscribed.Endpoint != endpoint { t.Fatalf("expected endpoint saved, got %q", store.subscribed.Endpoint) }
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if store.subscribed.Endpoint != endpoint {
+		t.Fatalf("expected endpoint saved, got %q", store.subscribed.Endpoint)
+	}
 }

@@ -294,6 +294,7 @@ func (s *PostgresStore) SetReaction(ctx context.Context, userID, postID, reactio
 			if _, err := tx.Exec(ctx, `UPDATE posts SET reactions_count=GREATEST(0,reactions_count-1) WHERE id=$1::uuid`, postID); err != nil {
 				return err
 			}
+		}
 	}
 	return tx.Commit(ctx)
 }

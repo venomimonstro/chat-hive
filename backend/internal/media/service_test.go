@@ -124,9 +124,10 @@ func TestFileStorageRejectsSymlinkedFile(t *testing.T) {
 
 type resolvingStore struct {
 	*fakeStore
-	object StoredObject
+	object  StoredObject
 	allowed bool
 }
+
 func (f *resolvingStore) Resolve(_ context.Context, _, _ string) (StoredObject, bool, error) {
 	return f.object, f.allowed, nil
 }
@@ -138,48 +139,81 @@ func TestOpenMissingMediaReturnsNotFound(t *testing.T) {
 	}}
 	service := NewService(store, files)
 	file, _, err := service.Open(context.Background(), "viewer", "object-id")
-	if file != nil { _ = file.Close(); t.Fatal("missing image unexpectedly opened") }
-	if !errors.Is(err, ErrNotFound) { t.Fatalf("expected 404 sentinel, got %v", err) }
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("missing image unexpectedly opened")
+	}
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected 404 sentinel, got %v", err)
+	}
 }
 
 func TestOpenRejectsTruncatedMedia(t *testing.T) {
 	root := t.TempDir()
 	key := "ab/abcdef.jpg"
-	if err := os.MkdirAll(filepath.Join(root, "ab"), 0o750); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(root, key), []byte("short"), 0o640); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(root, "ab"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, key), []byte("short"), 0o640); err != nil {
+		t.Fatal(err)
+	}
 	digest := sha256.Sum256([]byte("short"))
 	store := &resolvingStore{fakeStore: &fakeStore{}, allowed: true, object: StoredObject{
 		StorageKey: key, ByteSize: 500, SHA256: digest[:],
 	}}
 	service := NewService(store, &FileStorage{root: root})
 	file, _, err := service.Open(context.Background(), "viewer", "object-id")
-	if file != nil { _ = file.Close(); t.Fatal("truncated image unexpectedly opened") }
-	if !errors.Is(err, ErrCorruptMedia) { t.Fatalf("expected corrupted image error, got %v", err) }
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("truncated image unexpectedly opened")
+	}
+	if !errors.Is(err, ErrCorruptMedia) {
+		t.Fatalf("expected corrupted image error, got %v", err)
+	}
 	store.object.ByteSize = 5
 	file, _, err = service.Open(context.Background(), "viewer", "object-id")
-	if err != nil { t.Fatalf("intact image rejected: %v", err) }
+	if err != nil {
+		t.Fatalf("intact image rejected: %v", err)
+	}
 	_ = file.Close()
 }
 
 func TestOpenRejectsSameSizeContentCorruption(t *testing.T) {
 	root := t.TempDir()
 	key := "ab/abcdef.jpg"
-	if err := os.MkdirAll(filepath.Join(root, "ab"), 0o750); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(root, "ab"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	original := []byte("original-data")
 	digest := sha256.Sum256(original)
-	if err := os.WriteFile(filepath.Join(root, key), []byte("altered!-data"), 0o640); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, key), []byte("altered!-data"), 0o640); err != nil {
+		t.Fatal(err)
+	}
 	store := &resolvingStore{fakeStore: &fakeStore{}, allowed: true, object: StoredObject{
 		StorageKey: key, ByteSize: int64(len(original)), SHA256: digest[:],
 	}}
 	service := NewService(store, &FileStorage{root: root})
 	file, _, err := service.Open(context.Background(), "viewer", "id")
-	if file != nil { _ = file.Close(); t.Fatal("corrupted bytes were served") }
-	if !errors.Is(err, ErrCorruptMedia) { t.Fatalf("same-size corruption not detected: %v", err) }
-	if err := os.WriteFile(filepath.Join(root, key), original, 0o640); err != nil { t.Fatal(err) }
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("corrupted bytes were served")
+	}
+	if !errors.Is(err, ErrCorruptMedia) {
+		t.Fatalf("same-size corruption not detected: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, key), original, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	file, _, err = service.Open(context.Background(), "viewer", "id")
-	if err != nil { t.Fatalf("valid digest rejected: %v", err) }
+	if err != nil {
+		t.Fatalf("valid digest rejected: %v", err)
+	}
 	defer file.Close()
 	var contents bytes.Buffer
-	if _, err := contents.ReadFrom(file); err != nil { t.Fatal(err) }
-	if !bytes.Equal(contents.Bytes(), original) { t.Fatal("digest read did not rewind the file") }
+	if _, err := contents.ReadFrom(file); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(contents.Bytes(), original) {
+		t.Fatal("digest read did not rewind the file")
+	}
 }

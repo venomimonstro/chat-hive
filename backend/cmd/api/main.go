@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-    "strings"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,8 +16,8 @@ import (
 	"github.com/venomimonstro/chat-hive/backend/internal/channels"
 	"github.com/venomimonstro/chat-hive/backend/internal/communities"
 	"github.com/venomimonstro/chat-hive/backend/internal/config"
-	"github.com/venomimonstro/chat-hive/backend/internal/feed"
 	"github.com/venomimonstro/chat-hive/backend/internal/featureflags"
+	"github.com/venomimonstro/chat-hive/backend/internal/feed"
 	"github.com/venomimonstro/chat-hive/backend/internal/groups"
 	"github.com/venomimonstro/chat-hive/backend/internal/growth"
 	"github.com/venomimonstro/chat-hive/backend/internal/httpserver"
@@ -28,10 +28,10 @@ import (
 	"github.com/venomimonstro/chat-hive/backend/internal/notifications"
 	"github.com/venomimonstro/chat-hive/backend/internal/onboarding"
 	"github.com/venomimonstro/chat-hive/backend/internal/posts"
-    "github.com/venomimonstro/chat-hive/backend/internal/preferences"
+	"github.com/venomimonstro/chat-hive/backend/internal/preferences"
 	"github.com/venomimonstro/chat-hive/backend/internal/realtime"
-	"github.com/venomimonstro/chat-hive/backend/internal/requests"
 	"github.com/venomimonstro/chat-hive/backend/internal/requestmeta"
+	"github.com/venomimonstro/chat-hive/backend/internal/requests"
 	"github.com/venomimonstro/chat-hive/backend/internal/search"
 	"github.com/venomimonstro/chat-hive/backend/internal/securityevents"
 	"github.com/venomimonstro/chat-hive/backend/internal/social"
@@ -40,24 +40,35 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.Load()
-    launchMode := strings.TrimSpace(os.Getenv("CHAT_LAUNCH_MODE"))
-    if launchMode == "" { launchMode = "core" }
-    if launchMode != "core" && launchMode != "full" {
-        logger.Error("invalid CHAT_LAUNCH_MODE (must be core or full)")
-        os.Exit(1)
-    }
-    if cfg.Environment == "production" && launchMode == "full" && os.Getenv("CHAT_ENABLE_FUTURE_FEATURES") != "I_ACCEPT_FULL_RELEASE_RISK" {
-        logger.Error("full release blocked in production without explicit acknowledgement")
-        os.Exit(1)
-    }
-    coreLaunch := launchMode == "core"
-	if err != nil { logger.Error("configuration error", "error", err); os.Exit(1) }
+	launchMode := strings.TrimSpace(os.Getenv("CHAT_LAUNCH_MODE"))
+	if launchMode == "" {
+		launchMode = "core"
+	}
+	if launchMode != "core" && launchMode != "full" {
+		logger.Error("invalid CHAT_LAUNCH_MODE (must be core or full)")
+		os.Exit(1)
+	}
+	if cfg.Environment == "production" && launchMode == "full" && os.Getenv("CHAT_ENABLE_FUTURE_FEATURES") != "I_ACCEPT_FULL_RELEASE_RISK" {
+		logger.Error("full release blocked in production without explicit acknowledgement")
+		os.Exit(1)
+	}
+	coreLaunch := launchMode == "core"
+	if err != nil {
+		logger.Error("configuration error", "error", err)
+		os.Exit(1)
+	}
 	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelStartup()
 	pool, err := pgxpool.New(startupCtx, cfg.DatabaseURL)
-	if err != nil { logger.Error("database pool creation failed", "error", err); os.Exit(1) }
+	if err != nil {
+		logger.Error("database pool creation failed", "error", err)
+		os.Exit(1)
+	}
 	defer pool.Close()
-	if err := pool.Ping(startupCtx); err != nil { logger.Error("database unavailable", "error", err); os.Exit(1) }
+	if err := pool.Ping(startupCtx); err != nil {
+		logger.Error("database unavailable", "error", err)
+		os.Exit(1)
+	}
 
 	store := identity.NewPostgresStore(pool)
 	var sender identity.MagicLinkSender
@@ -66,16 +77,25 @@ func main() {
 	} else {
 		sender, err = identity.NewLogMagicLinkSender(logger, cfg.MagicLinkBaseURL)
 	}
-	if err != nil { logger.Error("magic link sender configuration failed", "error", err); os.Exit(1) }
+	if err != nil {
+		logger.Error("magic link sender configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	clientIPResolver, err := requestmeta.NewClientIPResolver(cfg.TrustedProxyCIDRs)
-	if err != nil { logger.Error("trusted proxy configuration failed", "error", err); os.Exit(1) }
+	if err != nil {
+		logger.Error("trusted proxy configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	identityService := identity.NewService(store, sender)
 	identityHTTP := identity.NewHTTPHandler(identityService, logger, cfg.CookieSecure)
 	identityHTTP.SetClientIPResolver(clientIPResolver.Resolve)
 	passkeyService, err := identity.NewPasskeyService(store, identityService, cfg.WebOrigin)
-	if err != nil { logger.Error("passkey configuration failed", "error", err); os.Exit(1) }
+	if err != nil {
+		logger.Error("passkey configuration failed", "error", err)
+		os.Exit(1)
+	}
 	identityHTTP.SetPasskeyService(passkeyService)
 	if cfg.YandexClientID != "" {
 		identityHTTP.SetYandexOAuth(identity.NewYandexOAuth(store, identity.YandexConfig{ClientID: cfg.YandexClientID, RedirectURL: cfg.YandexRedirectURL, WebCompleteURL: cfg.WebOrigin + "/auth/yandex-complete"}))
@@ -84,14 +104,14 @@ func main() {
 	notificationService := notifications.NewService(notifications.NewPostgresStore(pool))
 	notificationHTTP := notifications.NewHTTPHandler(notificationService, identityService, logger)
 	accountDataHTTP := accountdata.NewHTTPHandler(accountdata.NewStore(pool), identityService, logger)
-    preferencesHTTP := preferences.NewHandler(pool, identityService, logger)
+	preferencesHTTP := preferences.NewHandler(pool, identityService, logger)
 
 	onboardingService := onboarding.NewService(onboarding.NewPostgresStore(pool))
-    onboardingService.SetCoreOnly(coreLaunch)
-    onboardingHTTP := onboarding.NewHTTPHandler(onboardingService, identityService, logger)
+	onboardingService.SetCoreOnly(coreLaunch)
+	onboardingHTTP := onboarding.NewHTTPHandler(onboardingService, identityService, logger)
 	socialHTTP := social.NewHTTPHandler(social.NewService(social.NewPostgresStore(pool)), identityService, logger)
 	messagingStore := messaging.NewPostgresStore(pool)
-    messagingStore.SetCoreOnly(coreLaunch)
+	messagingStore.SetCoreOnly(coreLaunch)
 	messagingService := messaging.NewService(messagingStore)
 	messagingHTTP := messaging.NewHTTPHandler(messagingService, identityService, logger)
 	reactionBatchHTTP := messaging.NewReactionBatchHTTPHandler(messaging.NewReactionBatchService(messagingStore), identityService, logger)
@@ -117,65 +137,65 @@ func main() {
 		dbStats := pool.Stat()
 		return admin.RuntimeSnapshot{
 			RealtimeConnections: realtimeMetrics.Connections,
-			RealtimePublished: realtimeMetrics.Published,
-			RealtimeDropped: realtimeMetrics.Dropped,
-			DBAcquired: dbStats.AcquiredConns(),
-			DBIdle: dbStats.IdleConns(),
-			DBMax: dbStats.MaxConns(),
-			DBAcquireCount: dbStats.AcquireCount(),
+			RealtimePublished:   realtimeMetrics.Published,
+			RealtimeDropped:     realtimeMetrics.Dropped,
+			DBAcquired:          dbStats.AcquiredConns(),
+			DBIdle:              dbStats.IdleConns(),
+			DBMax:               dbStats.MaxConns(),
+			DBAcquireCount:      dbStats.AcquireCount(),
 			DBAcquireDurationMS: dbStats.AcquireDuration().Milliseconds(),
-			GeneratedAt: time.Now().UTC(),
+			GeneratedAt:         time.Now().UTC(),
 		}
 	})
 	runtimeCtx, cancelRuntime := context.WithCancel(context.Background())
 	defer cancelRuntime()
 	realtimeListener := realtime.NewListener(pool, realtimeHub, logger)
-    realtimeListener.SetCoreOnly(coreLaunch)
-    go realtimeListener.Run(runtimeCtx)
+	realtimeListener.SetCoreOnly(coreLaunch)
+	go realtimeListener.Run(runtimeCtx)
 
-    app := httpserver.New(logger)
-    app.SetCoreLaunch(coreLaunch)
-    // These routes are the whole first-release public product. Keep them
-    // registered even if optional future integrations are misconfigured.
-    app.Register(identityHTTP.Register)
-    app.Register(accountDataHTTP.Register)
-    app.Register(preferencesHTTP.Register)
-    app.Register(onboardingHTTP.Register)
-    if coreLaunch {
-        app.Register(socialHTTP.RegisterCore)
-        app.Register(messagingHTTP.RegisterCore)
-    } else {
-        app.Register(socialHTTP.Register)
-        app.Register(messagingHTTP.Register)
-    }
-    app.Register(growthHTTP.Register)
-    app.Register(requestHTTP.Register)
-    app.Register(adminHTTP.Register) // Privileged operational oversight.
-    app.Register(realtimeHTTP.Register)
-    if !coreLaunch {
-        // Future capabilities are not merely hidden by CSS; their HTTP
-        // handlers are not registered at all in core mode.
-        app.Register(reactionBatchHTTP.Register)
-        app.Register(groupsHTTP.Register)
-        app.Register(groupModerationHTTP.Register)
-        app.Register(invitePreviewHTTP.Register)
-        app.Register(postsHTTP.Register)
-        app.Register(feedHTTP.Register)
-        app.Register(searchHTTP.Register)
-        app.Register(moderationHTTP.Register)
-        app.Register(communityHTTP.Register)
-        app.Register(channelHTTP.Register)
-        app.Register(notificationHTTP.Register)
-        mediaFiles, mediaErr := media.NewFileStorageFromEnv()
-        if mediaErr != nil {
-            logger.Error("media storage configuration failed", "error", mediaErr)
-            os.Exit(1)
-        }
-        mediaHTTP := media.NewHTTPHandler(
-            media.NewService(media.NewPostgresStore(pool), mediaFiles),
-            identityService, logger)
-        app.Register(mediaHTTP.Register)
-    }
+	app := httpserver.New(logger)
+	app.SetCoreLaunch(coreLaunch)
+	// These routes are the whole first-release public product. Keep them
+	// registered even if optional future integrations are misconfigured.
+	app.Register(identityHTTP.Register)
+	app.Register(accountDataHTTP.Register)
+	app.Register(preferencesHTTP.Register)
+	app.Register(onboardingHTTP.Register)
+	if coreLaunch {
+		app.Register(socialHTTP.RegisterCore)
+		app.Register(messagingHTTP.RegisterCore)
+	} else {
+		app.Register(socialHTTP.Register)
+		app.Register(messagingHTTP.Register)
+	}
+	app.Register(growthHTTP.Register)
+	app.Register(requestHTTP.Register)
+	app.Register(adminHTTP.Register) // Privileged operational oversight.
+	app.Register(realtimeHTTP.Register)
+	if !coreLaunch {
+		// Future capabilities are not merely hidden by CSS; their HTTP
+		// handlers are not registered at all in core mode.
+		app.Register(reactionBatchHTTP.Register)
+		app.Register(groupsHTTP.Register)
+		app.Register(groupModerationHTTP.Register)
+		app.Register(invitePreviewHTTP.Register)
+		app.Register(postsHTTP.Register)
+		app.Register(feedHTTP.Register)
+		app.Register(searchHTTP.Register)
+		app.Register(moderationHTTP.Register)
+		app.Register(communityHTTP.Register)
+		app.Register(channelHTTP.Register)
+		app.Register(notificationHTTP.Register)
+		mediaFiles, mediaErr := media.NewFileStorageFromEnv()
+		if mediaErr != nil {
+			logger.Error("media storage configuration failed", "error", mediaErr)
+			os.Exit(1)
+		}
+		mediaHTTP := media.NewHTTPHandler(
+			media.NewService(media.NewPostgresStore(pool), mediaFiles),
+			identityService, logger)
+		app.Register(mediaHTTP.Register)
+	}
 	app.SetReadiness(pool.Ping)
 	app.SetAllowedOrigin(cfg.WebOrigin)
 	app.SetSecurityEventSink(securityevents.NewPostgresStore(pool))
@@ -189,19 +209,28 @@ func main() {
 
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	serverErr := make(chan error, 1)
-	go func() { logger.Info("CHAT API starting", "addr", cfg.HTTPAddr, "environment", cfg.Environment); serverErr <- server.ListenAndServe() }()
+	go func() {
+		logger.Info("CHAT API starting", "addr", cfg.HTTPAddr, "environment", cfg.Environment)
+		serverErr <- server.ListenAndServe()
+	}()
 
 	signalCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	select {
 	case err := <-serverErr:
 		cancelRuntime()
-		if err != nil && err != http.ErrServerClosed { logger.Error("HTTP server failed", "error", err); os.Exit(1) }
+		if err != nil && err != http.ErrServerClosed {
+			logger.Error("HTTP server failed", "error", err)
+			os.Exit(1)
+		}
 	case <-signalCtx.Done():
 		cancelRuntime()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil { logger.Error("graceful shutdown failed", "error", err); os.Exit(1) }
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error("graceful shutdown failed", "error", err)
+			os.Exit(1)
+		}
 		logger.Info("CHAT API stopped")
 	}
 }

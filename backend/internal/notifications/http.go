@@ -32,33 +32,50 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) list(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	items, unread, err := h.service.List(r.Context(), session.UserID, limit)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "unread_count": unread})
 }
 
 func (h *HTTPHandler) markRead(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	if err := h.service.MarkRead(r.Context(), session.UserID, r.PathValue("notification_id")); err != nil { h.domain(w, err); return }
+	if !ok {
+		return
+	}
+	if err := h.service.MarkRead(r.Context(), session.UserID, r.PathValue("notification_id")); err != nil {
+		h.domain(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *HTTPHandler) markAllRead(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	if err := h.service.MarkAllRead(r.Context(), session.UserID); err != nil { h.domain(w, err); return }
+	if !ok {
+		return
+	}
+	if err := h.service.MarkAllRead(r.Context(), session.UserID); err != nil {
+		h.domain(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *HTTPHandler) subscribePush(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var body struct {
 		Endpoint string `json:"endpoint"`
-		Keys struct {
+		Keys     struct {
 			P256DH string `json:"p256dh"`
 			Auth   string `json:"auth"`
 		} `json:"keys"`
@@ -76,8 +93,12 @@ func (h *HTTPHandler) subscribePush(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) unsubscribePush(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	var body struct { Endpoint string `json:"endpoint"` }
+	if !ok {
+		return
+	}
+	var body struct {
+		Endpoint string `json:"endpoint"`
+	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return

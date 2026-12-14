@@ -30,7 +30,9 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) list(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var before time.Time
 	if raw := strings.TrimSpace(r.URL.Query().Get("before")); raw != "" {
 		parsed, err := time.Parse(time.RFC3339Nano, raw)
@@ -56,8 +58,12 @@ func (h *HTTPHandler) list(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) feedback(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	var body struct{ Signal string `json:"signal"` }
+	if !ok {
+		return
+	}
+	var body struct {
+		Signal string `json:"signal"`
+	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {

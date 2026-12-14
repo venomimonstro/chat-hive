@@ -43,8 +43,8 @@ func NewSMTPMagicLinkSender(config SMTPConfig) (*SMTPMagicLinkSender, error) {
 		return nil, fmt.Errorf("production magic-link URL must be HTTPS")
 	}
 	return &SMTPMagicLinkSender{
-		config: config,
-		host: host,
+		config:   config,
+		host:     host,
 		fromAddr: from.Address,
 		fromName: from.Name,
 	}, nil

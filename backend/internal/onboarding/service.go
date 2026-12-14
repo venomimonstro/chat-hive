@@ -44,12 +44,13 @@ type Store interface {
 	Complete(ctx context.Context, input CompleteInput) (Profile, error)
 }
 
-type Service struct{
-    store Store
-    coreOnly bool
+type Service struct {
+	store    Store
+	coreOnly bool
 }
-func NewService(store Store) *Service { return &Service{store: store} }
-func (s *Service) SetCoreOnly(enabled bool) {s.coreOnly=enabled}
+
+func NewService(store Store) *Service       { return &Service{store: store} }
+func (s *Service) SetCoreOnly(enabled bool) { s.coreOnly = enabled }
 
 func (s *Service) ListInterests(ctx context.Context) ([]Interest, error) {
 	return s.store.ListInterests(ctx)

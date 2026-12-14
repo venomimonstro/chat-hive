@@ -62,22 +62,32 @@ func NewService(store Store) *Service { return &Service{store: store} }
 
 func (s *Service) List(ctx context.Context, userID string, limit int) ([]Notification, int64, error) {
 	userID = strings.TrimSpace(userID)
-	if userID == "" { return nil, 0, ErrForbidden }
-	if limit <= 0 { limit = 50 }
-	if limit > 100 { limit = 100 }
+	if userID == "" {
+		return nil, 0, ErrForbidden
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
 	return s.store.List(ctx, userID, limit)
 }
 
 func (s *Service) MarkRead(ctx context.Context, userID, notificationID string) error {
 	userID = strings.TrimSpace(userID)
 	notificationID = strings.TrimSpace(notificationID)
-	if userID == "" || !looksLikeUUID(notificationID) { return ErrNotFound }
+	if userID == "" || !looksLikeUUID(notificationID) {
+		return ErrNotFound
+	}
 	return s.store.MarkRead(ctx, userID, notificationID)
 }
 
 func (s *Service) MarkAllRead(ctx context.Context, userID string) error {
 	userID = strings.TrimSpace(userID)
-	if userID == "" { return ErrForbidden }
+	if userID == "" {
+		return ErrForbidden
+	}
 	return s.store.MarkAllRead(ctx, userID)
 }
 
@@ -126,24 +136,41 @@ func (s *Service) SubscribePush(ctx context.Context, input PushSubscriptionInput
 		(parsed.Port() != "" && parsed.Port() != "443") {
 		return ErrInvalid
 	}
-	if input.UserID == "" { return ErrForbidden }
-	if len(input.UserAgent) > 512 { input.UserAgent = input.UserAgent[:512] }
+	if input.UserID == "" {
+		return ErrForbidden
+	}
+	if len(input.UserAgent) > 512 {
+		input.UserAgent = input.UserAgent[:512]
+	}
 	return s.store.UpsertPushSubscription(ctx, input)
 }
 
 func (s *Service) UnsubscribePush(ctx context.Context, userID, endpoint string) error {
 	userID = strings.TrimSpace(userID)
 	endpoint = strings.TrimSpace(endpoint)
-	if userID == "" { return ErrForbidden }
-	if endpoint == "" || len(endpoint) > 2048 { return ErrInvalid }
+	if userID == "" {
+		return ErrForbidden
+	}
+	if endpoint == "" || len(endpoint) > 2048 {
+		return ErrInvalid
+	}
 	return s.store.RevokePushSubscription(ctx, userID, endpoint)
 }
 
 func looksLikeUUID(value string) bool {
-	if len(value) != 36 { return false }
+	if len(value) != 36 {
+		return false
+	}
 	for i, char := range value {
-		if i == 8 || i == 13 || i == 18 || i == 23 { if char != '-' { return false }; continue }
-		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) { return false }
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if char != '-' {
+				return false
+			}
+			continue
+		}
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
 	}
 	return true
 }

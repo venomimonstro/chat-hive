@@ -7,7 +7,9 @@ import (
 
 func TestResolverIgnoresForwardedForFromUntrustedPeer(t *testing.T) {
 	resolver, err := NewClientIPResolver("172.31.238.2/32")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest("GET", "https://chat.example/api/v1", nil)
 	req.RemoteAddr = "203.0.113.9:43120"
 	req.Header.Set("X-Forwarded-For", "198.51.100.77")
@@ -18,7 +20,9 @@ func TestResolverIgnoresForwardedForFromUntrustedPeer(t *testing.T) {
 
 func TestResolverUsesRightmostUntrustedForwardedAddress(t *testing.T) {
 	resolver, err := NewClientIPResolver("172.31.238.2/32")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest("GET", "https://chat.example/api/v1", nil)
 	req.RemoteAddr = "172.31.238.2:43120"
 	req.Header.Set("X-Forwarded-For", "192.0.2.123, 203.0.113.44")
@@ -29,7 +33,9 @@ func TestResolverUsesRightmostUntrustedForwardedAddress(t *testing.T) {
 
 func TestResolverDoesNotTrustAnotherEdgeContainer(t *testing.T) {
 	resolver, err := NewClientIPResolver("172.31.238.2/32")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest("GET", "https://chat.example/api/v1", nil)
 	req.RemoteAddr = "172.31.238.4:43120"
 	req.Header.Set("X-Forwarded-For", "198.51.100.5")

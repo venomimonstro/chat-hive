@@ -2,8 +2,8 @@ package messaging
 
 import (
 	"encoding/json"
-	"io"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -44,20 +44,29 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) createDirect(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	var body struct { Username string `json:"username"` }
+	if !ok {
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
 	chat, err := h.service.EnsureDirectChat(r.Context(), session.UserID, body.Username)
-	if err != nil { h.writeDomainError(w, err); return }
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, chat)
 }
 
 func (h *HTTPHandler) listChats(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	items, err := h.service.ListChats(r.Context(), session.UserID, r.URL.Query().Get("before"), parseLimit(r.URL.Query().Get("limit")))
 	if err != nil {
 		h.logger.Error("list chats failed", "error", err, "user_id", session.UserID)
@@ -69,7 +78,9 @@ func (h *HTTPHandler) listChats(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) listMessages(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	items, err := h.service.ListMessages(r.Context(), session.UserID, r.PathValue("chat_id"), r.URL.Query().Get("before_sequence"), parseLimit(r.URL.Query().Get("limit")))
 	if err != nil {
 		if errors.Is(err, ErrInvalidMessage) {
@@ -89,7 +100,9 @@ func (h *HTTPHandler) listMessages(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var body struct {
 		ClientMessageID string `json:"client_message_id"`
 		Text            string `json:"text"`
@@ -103,28 +116,42 @@ func (h *HTTPHandler) sendMessage(w http.ResponseWriter, r *http.Request) {
 		UserID: session.UserID, ChatID: r.PathValue("chat_id"),
 		ClientMessageID: body.ClientMessageID, Body: body.Text, ReplyToID: body.ReplyToID,
 	})
-	if err != nil { h.writeDomainError(w, err); return }
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
 	status := http.StatusCreated
-	if duplicate { status = http.StatusOK }
+	if duplicate {
+		status = http.StatusOK
+	}
 	writeJSON(w, status, map[string]any{"message": message, "duplicate": duplicate})
 }
 
 func (h *HTTPHandler) editMessage(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	var body struct { Text string `json:"text"` }
+	if !ok {
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
 	message, err := h.service.EditMessage(r.Context(), session.UserID, r.PathValue("message_id"), body.Text)
-	if err != nil { h.writeDomainError(w, err); return }
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, message)
 }
 
 func (h *HTTPHandler) deleteMessage(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if err := h.service.DeleteMessage(r.Context(), session.UserID, r.PathValue("message_id")); err != nil {
 		h.writeDomainError(w, err)
 		return
@@ -134,18 +161,27 @@ func (h *HTTPHandler) deleteMessage(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) listReactions(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	items, err := h.service.ListReactions(r.Context(), session.UserID, r.PathValue("message_id"))
-	if err != nil { h.writeDomainError(w, err); return }
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *HTTPHandler) addReaction(w http.ResponseWriter, r *http.Request) { h.setReaction(w, r, true) }
-func (h *HTTPHandler) removeReaction(w http.ResponseWriter, r *http.Request) { h.setReaction(w, r, false) }
+func (h *HTTPHandler) removeReaction(w http.ResponseWriter, r *http.Request) {
+	h.setReaction(w, r, false)
+}
 
 func (h *HTTPHandler) setReaction(w http.ResponseWriter, r *http.Request, enabled bool) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if err := h.service.SetReaction(r.Context(), session.UserID, r.PathValue("message_id"), r.PathValue("reaction"), enabled); err != nil {
 		h.writeDomainError(w, err)
 		return
@@ -155,8 +191,12 @@ func (h *HTTPHandler) setReaction(w http.ResponseWriter, r *http.Request, enable
 
 func (h *HTTPHandler) markRead(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
-	var body struct { Sequence int64 `json:"sequence"` }
+	if !ok {
+		return
+	}
+	var body struct {
+		Sequence int64 `json:"sequence"`
+	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
@@ -195,12 +235,14 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-    if err := decoder.Decode(destination); err != nil { return err }
-    var trailing any
-    if err := decoder.Decode(&trailing); err != io.EOF {
-        return errors.New("request must contain exactly one JSON value")
-    }
-    return nil
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return errors.New("request must contain exactly one JSON value")
+	}
+	return nil
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {

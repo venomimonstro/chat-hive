@@ -18,8 +18,8 @@ func (f errAuthenticator) AuthenticateAccessToken(_ context.Context, _ string) (
 
 func TestAuthGuardSeparatesInvalidTokenFromOutage(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		err error
+		name   string
+		err    error
 		status int
 	}{
 		{"expired", identity.ErrInvalidSession, http.StatusUnauthorized},
@@ -34,7 +34,9 @@ func TestAuthGuardSeparatesInvalidTokenFromOutage(t *testing.T) {
 			if ok || res.Code != tc.status {
 				t.Fatalf("want rejected %d, got ok=%v status=%d", tc.status, ok, res.Code)
 			}
-			if res.Header().Get("Cache-Control") != "no-store" { t.Fatal("auth rejection must not be cached") }
+			if res.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("auth rejection must not be cached")
+			}
 			if tc.status == http.StatusServiceUnavailable && res.Header().Get("Retry-After") == "" {
 				t.Fatal("outage must be retryable")
 			}

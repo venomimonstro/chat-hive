@@ -26,10 +26,14 @@ func (s *ReactionBatchService) List(ctx context.Context, userID string, messageI
 	normalized := make([]string, 0, len(messageIDs))
 	for _, raw := range messageIDs {
 		id := strings.TrimSpace(raw)
-		if !looksLikeUUID(id) { return nil, ErrInvalidMessage }
-		if _, exists := seen[id]; exists { continue }
+		if !looksLikeUUID(id) {
+			return nil, ErrInvalidMessage
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
 		seen[id] = struct{}{}
-		normalized = append(normalized,id)
+		normalized = append(normalized, id)
 	}
-	return s.store.ListReactionBatch(ctx,userID,normalized)
+	return s.store.ListReactionBatch(ctx, userID, normalized)
 }

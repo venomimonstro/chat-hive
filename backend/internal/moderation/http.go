@@ -45,9 +45,9 @@ func (h *HTTPHandler) createReport(w http.ResponseWriter, r *http.Request) {
 	report, err := h.service.CreateReport(r.Context(), CreateInput{
 		ReporterID: session.UserID,
 		TargetType: body.TargetType,
-		TargetID: body.TargetID,
-		Category: body.Category,
-		Note: body.Note,
+		TargetID:   body.TargetID,
+		Category:   body.Category,
+		Note:       body.Note,
 	})
 	if err != nil {
 		h.domain(w, err)

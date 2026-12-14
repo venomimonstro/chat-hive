@@ -50,8 +50,12 @@ func TestAccessOutageIsNotAnAuthenticationFailure(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer access")
 	res := httptest.NewRecorder()
 	handler.currentSession(res, req)
-	if res.Code != http.StatusServiceUnavailable { t.Fatalf("expected 503 during outage, got %d", res.Code) }
-	if res.Header().Get("Retry-After") == "" { t.Fatal("outage should be retryable") }
+	if res.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 during outage, got %d", res.Code)
+	}
+	if res.Header().Get("Retry-After") == "" {
+		t.Fatal("outage should be retryable")
+	}
 }
 
 func TestInvalidRefreshStillClearsBrowserCookie(t *testing.T) {

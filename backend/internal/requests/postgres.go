@@ -46,12 +46,14 @@ func (s *PostgresStore) List(ctx context.Context, userID string, limit int) ([]I
 		ORDER BY COALESCE(m.created_at,c.created_at) DESC,r.chat_id DESC
 		LIMIT $2`
 	rows, err := s.pool.Query(ctx, query, userID, limit)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 	items := make([]Item, 0, limit)
 	for rows.Next() {
 		var item Item
-		if err := rows.Scan(&item.ChatID,&item.RequesterID,&item.Username,&item.DisplayName,&item.Body,&item.CreatedAt,&item.SharedInterests,&item.MutualFollowers); err != nil {
+		if err := rows.Scan(&item.ChatID, &item.RequesterID, &item.Username, &item.DisplayName, &item.Body, &item.CreatedAt, &item.SharedInterests, &item.MutualFollowers); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -61,7 +63,9 @@ func (s *PostgresStore) List(ctx context.Context, userID string, limit int) ([]I
 
 func (s *PostgresStore) Decide(ctx context.Context, userID, chatID string, accept bool) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var requestedBy, state string
 	const lock = `
@@ -73,10 +77,14 @@ func (s *PostgresStore) Decide(ctx context.Context, userID, chatID string, accep
 		  AND ($2::uuid=user_low OR $2::uuid=user_high)
 		FOR UPDATE`
 	if err := tx.QueryRow(ctx, lock, chatID, userID).Scan(&requestedBy, &state); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) { return ErrNotFound }
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
 		return err
 	}
-	if state != "pending" { return ErrNotFound }
+	if state != "pending" {
+		return ErrNotFound
+	}
 	nextState := "rejected"
 	action := "rejected"
 	if accept {

@@ -34,8 +34,8 @@ type passkeyUser struct {
 }
 
 func (u passkeyUser) WebAuthnID() []byte                         { return []byte(u.ID) }
-func (u passkeyUser) WebAuthnName() string                      { return u.Name }
-func (u passkeyUser) WebAuthnDisplayName() string               { return u.DisplayName }
+func (u passkeyUser) WebAuthnName() string                       { return u.Name }
+func (u passkeyUser) WebAuthnDisplayName() string                { return u.DisplayName }
 func (u passkeyUser) WebAuthnCredentials() []webauthn.Credential { return u.Credentials }
 
 type PasskeyService struct {
@@ -50,14 +50,14 @@ func NewPasskeyService(store *PostgresStore, identity *Service, webOrigin string
 		return nil, fmt.Errorf("invalid passkey origin")
 	}
 	web, err := webauthn.New(&webauthn.Config{
-		RPDisplayName: "CHAT",
-		RPID:          parsed.Hostname(),
-		RPOrigins:     []string{strings.TrimRight(webOrigin, "/")},
+		RPDisplayName:         "CHAT",
+		RPID:                  parsed.Hostname(),
+		RPOrigins:             []string{strings.TrimRight(webOrigin, "/")},
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
-			ResidentKey:      protocol.ResidentKeyRequirementRequired,
+			ResidentKey:        protocol.ResidentKeyRequirementRequired,
 			RequireResidentKey: protocol.ResidentKeyRequired(),
-			UserVerification: protocol.VerificationRequired,
+			UserVerification:   protocol.VerificationRequired,
 		},
 		Timeouts: webauthn.TimeoutsConfig{
 			Registration: webauthn.TimeoutConfig{Enforce: true, Timeout: 2 * time.Minute, TimeoutUVD: 2 * time.Minute},
@@ -165,11 +165,14 @@ func (s *PasskeyService) FinishLogin(ctx context.Context, ceremonyID string, r *
 	return s.identity.CreateSessionForUser(ctx, resolved.ID, userAgent, requestIP)
 }
 
-
 func (s *PasskeyService) AuthorizeCredentialManagement(ctx context.Context, userID, authMethod string) error {
 	privileged, err := s.store.IsPrivilegedPasskeyAccount(ctx, userID)
-	if err != nil { return err }
-	if privileged && authMethod != "passkey" { return ErrPasskeyStepUp }
+	if err != nil {
+		return err
+	}
+	if privileged && authMethod != "passkey" {
+		return ErrPasskeyStepUp
+	}
 	return nil
 }
 

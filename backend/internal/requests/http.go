@@ -30,7 +30,9 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) list(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
 	items, err := h.service.List(r.Context(), session.UserID, limit)
 	if err != nil {
@@ -45,7 +47,9 @@ func (h *HTTPHandler) reject(w http.ResponseWriter, r *http.Request) { h.decide(
 
 func (h *HTTPHandler) decide(w http.ResponseWriter, r *http.Request, accept bool) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var err error
 	if accept {
 		err = h.service.Accept(r.Context(), session.UserID, r.PathValue("chat_id"))

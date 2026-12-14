@@ -40,15 +40,17 @@ func (s *PostgresStore) RecommendPeople(ctx context.Context, viewerID string, li
 			p.username ASC
 		LIMIT $2`
 	rows, err := s.pool.Query(ctx, query, viewerID, limit)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 	items := make([]Recommendation, 0, limit)
 	for rows.Next() {
 		var item Recommendation
-		if err := rows.Scan(&item.Username,&item.DisplayName,&item.Bio,&item.FollowersCount,&item.SharedInterests,&item.MutualConnections,&item.Reason); err != nil {
+		if err := rows.Scan(&item.Username, &item.DisplayName, &item.Bio, &item.FollowersCount, &item.SharedInterests, &item.MutualConnections, &item.Reason); err != nil {
 			return nil, err
 		}
-		items = append(items,item)
+		items = append(items, item)
 	}
 	return items, rows.Err()
 }

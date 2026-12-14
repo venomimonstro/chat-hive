@@ -14,12 +14,18 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore
 
 func (s *PostgresStore) CreateReport(ctx context.Context, input CreateInput) (Report, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil { return Report{}, err }
+	if err != nil {
+		return Report{}, err
+	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	allowed, err := reportableTarget(ctx, tx, input.ReporterID, input.TargetType, input.TargetID)
-	if err != nil { return Report{}, err }
-	if !allowed { return Report{}, ErrNotFound }
+	if err != nil {
+		return Report{}, err
+	}
+	if !allowed {
+		return Report{}, ErrNotFound
+	}
 
 	var report Report
 	const insert = `
@@ -27,8 +33,10 @@ func (s *PostgresStore) CreateReport(ctx context.Context, input CreateInput) (Re
 		VALUES($1::uuid,$2,$3::uuid,$4,$5)
 		RETURNING id::text,target_type,target_id::text,category,status,created_at`
 	if err := tx.QueryRow(ctx, insert, input.ReporterID, input.TargetType, input.TargetID, input.Category, input.Note).Scan(
-		&report.ID,&report.TargetType,&report.TargetID,&report.Category,&report.Status,&report.CreatedAt,
-	); err != nil { return Report{}, err }
+		&report.ID, &report.TargetType, &report.TargetID, &report.Category, &report.Status, &report.CreatedAt,
+	); err != nil {
+		return Report{}, err
+	}
 
 	severity := severityFor(input.Category)
 	var caseID string
@@ -83,7 +91,9 @@ func reportableTarget(ctx context.Context, tx pgx.Tx, reporterID, targetType, ta
 	default:
 		return false, ErrInvalidReport
 	}
-	if err := tx.QueryRow(ctx, query, reporterID, targetID).Scan(&allowed); err != nil { return false, err }
+	if err := tx.QueryRow(ctx, query, reporterID, targetID).Scan(&allowed); err != nil {
+		return false, err
+	}
 	return allowed, nil
 }
 

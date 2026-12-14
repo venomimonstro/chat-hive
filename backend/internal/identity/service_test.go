@@ -70,13 +70,13 @@ func (f *fakeStore) ListSessions(_ context.Context, userID string, _ time.Time) 
 		return []DeviceSession{}, nil
 	}
 	return []DeviceSession{{
-		SessionID: f.sessionID,
+		SessionID:  f.sessionID,
 		AuthMethod: f.session.AuthMethod,
-		UserAgent: f.session.UserAgent,
-		LastIP: f.session.IP,
-		CreatedAt: f.session.AccessExpiresAt.Add(-15 * time.Minute),
+		UserAgent:  f.session.UserAgent,
+		LastIP:     f.session.IP,
+		CreatedAt:  f.session.AccessExpiresAt.Add(-15 * time.Minute),
 		LastSeenAt: f.session.AccessExpiresAt.Add(-15 * time.Minute),
-		ExpiresAt: f.session.RefreshExpiresAt,
+		ExpiresAt:  f.session.RefreshExpiresAt,
 	}}, nil
 }
 func (f *fakeStore) RevokeSession(_ context.Context, userID, sessionID string, _ time.Time) (bool, error) {

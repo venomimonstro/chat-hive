@@ -69,7 +69,9 @@ func main() {
 		logger.Error("migration lock failed", "error", err)
 		os.Exit(1)
 	}
-	defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('chat_schema_migrations'))`) }()
+	defer func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('chat_schema_migrations'))`)
+	}()
 
 	if _, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (

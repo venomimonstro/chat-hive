@@ -14,9 +14,9 @@ import (
 )
 
 type HTTPHandler struct {
-	service         *Service
-	guard           *authhttp.Guard
-	logger          *slog.Logger
+	service          *Service
+	guard            *authhttp.Guard
+	logger           *slog.Logger
 	runtimeSnapshot  func() RuntimeSnapshot
 	clientIPResolver func(*http.Request) string
 }
@@ -49,52 +49,73 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) me(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.principal(w, r, "support", "moderator", "senior_moderator", "security", "legal", "system_admin", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	h.audit(r, principal, "admin_me_view", "admin", principal.UserID, "")
 	writeJSON(w, http.StatusOK, principal)
 }
 
 func (h *HTTPHandler) listCases(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "moderator", "senior_moderator", "security", "legal", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
 	items, err := h.service.ListCases(r.Context(), principal, limit)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "moderation_queue_view", "moderation_queue", "", "")
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *HTTPHandler) listSecurityEvents(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
 	severity := strings.TrimSpace(r.URL.Query().Get("severity"))
 	items, err := h.service.ListSecurityEvents(r.Context(), principal, severity, limit)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "security_event_queue_view", "security_events", "", severity)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *HTTPHandler) listSecurityAlerts(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	items, err := h.service.ListSecurityAlerts(r.Context(), principal, status, limit)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "security_alert_queue_view", "security_alerts", "", status)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *HTTPHandler) ackSecurityAlert(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	eventID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("event_id")), 10, 64)
 	if err != nil || eventID <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid_action", "Check action data")
 		return
 	}
-	var body struct { Note string `json:"note"` }
+	var body struct {
+		Note string `json:"note"`
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -111,25 +132,37 @@ func (h *HTTPHandler) ackSecurityAlert(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) securitySummary(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	summary, err := h.service.GetSecuritySummary(r.Context(), principal)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "security_summary_view", "security_summary", "", "")
 	writeJSON(w, http.StatusOK, summary)
 }
 
 func (h *HTTPHandler) listPlatformFlags(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "system_admin", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	items, err := h.service.ListPlatformFlags(r.Context(), principal)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "platform_feature_flags_view", "feature_flags", "", "")
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *HTTPHandler) setPlatformFlag(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "system_admin", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var body struct {
 		Enabled bool   `json:"enabled"`
 		Reason  string `json:"reason"`
@@ -150,7 +183,9 @@ func (h *HTTPHandler) setPlatformFlag(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) runtime(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "security", "system_admin", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if h.runtimeSnapshot == nil {
 		writeError(w, http.StatusServiceUnavailable, "runtime_metrics_unavailable", "Runtime metrics unavailable")
 		return
@@ -162,26 +197,38 @@ func (h *HTTPHandler) runtime(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) betaReadiness(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	readiness, err := h.service.GetBetaReadiness(r.Context(), principal)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "beta_readiness_view", "beta_readiness", "", "")
 	writeJSON(w, http.StatusOK, readiness)
 }
 
 func (h *HTTPHandler) productMetrics(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	days, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("days")))
 	metrics, err := h.service.GetProductMetrics(r.Context(), principal, days)
-	if err != nil { h.domain(w, err); return }
+	if err != nil {
+		h.domain(w, err)
+		return
+	}
 	h.audit(r, principal, "product_metrics_view", "product_metrics", "", strconv.Itoa(metrics.WindowDays))
 	writeJSON(w, http.StatusOK, metrics)
 }
 
 func (h *HTTPHandler) decideCase(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.privilegedPrincipal(w, r, "senior_moderator", "security", "legal", "owner")
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var body struct {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
@@ -210,7 +257,9 @@ func (h *HTTPHandler) privilegedPrincipal(w http.ResponseWriter, r *http.Request
 
 func (h *HTTPHandler) authorizePrincipal(w http.ResponseWriter, r *http.Request, requirePasskeyForPrivileged bool, roles ...string) (Principal, bool) {
 	session, ok := h.guard.Required(w, r)
-	if !ok { return Principal{}, false }
+	if !ok {
+		return Principal{}, false
+	}
 	principal, err := h.service.Authorize(r.Context(), session.UserID, roles...)
 	if err != nil {
 		if errors.Is(err, ErrForbidden) {
@@ -236,13 +285,13 @@ func requiresPasskeyStepUp(principal Principal, session identity.AuthenticatedSe
 func (h *HTTPHandler) audit(r *http.Request, principal Principal, action, targetType, targetID, reason string) {
 	input := AuditInput{
 		ActorUserID: principal.UserID,
-		ActorRole: strongestRole(principal),
-		Action: action,
-		TargetType: targetType,
-		TargetID: targetID,
-		Reason: reason,
-		RequestID: strings.TrimSpace(r.Header.Get("X-Request-ID")),
-		SourceIP: h.auditSourceIP(r),
+		ActorRole:   strongestRole(principal),
+		Action:      action,
+		TargetType:  targetType,
+		TargetID:    targetID,
+		Reason:      reason,
+		RequestID:   strings.TrimSpace(r.Header.Get("X-Request-ID")),
+		SourceIP:    h.auditSourceIP(r),
 	}
 	if err := h.service.Audit(r.Context(), input); err != nil {
 		h.logger.Error("admin audit write failed", "error", err, "action", action, "user_id", principal.UserID)
@@ -258,7 +307,9 @@ func (h *HTTPHandler) auditSourceIP(r *http.Request) string {
 
 func remoteIP(remoteAddr string) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(remoteAddr))
-	if err == nil { return host }
+	if err == nil {
+		return host
+	}
 	return strings.TrimSpace(remoteAddr)
 }
 

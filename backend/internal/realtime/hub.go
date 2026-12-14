@@ -44,7 +44,9 @@ func NewHub() *Hub { return &Hub{clients: make(map[string]map[*Client]struct{})}
 func (h *Hub) Register(client *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.clients[client.UserID] == nil { h.clients[client.UserID] = make(map[*Client]struct{}) }
+	if h.clients[client.UserID] == nil {
+		h.clients[client.UserID] = make(map[*Client]struct{})
+	}
 	if _, exists := h.clients[client.UserID][client]; !exists {
 		h.clients[client.UserID][client] = struct{}{}
 		h.connections.Add(1)
@@ -55,13 +57,17 @@ func (h *Hub) Unregister(client *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	bucket := h.clients[client.UserID]
-	if bucket == nil { return }
+	if bucket == nil {
+		return
+	}
 	if _, ok := bucket[client]; ok {
 		delete(bucket, client)
 		close(client.Send)
 		h.connections.Add(-1)
 	}
-	if len(bucket) == 0 { delete(h.clients, client.UserID) }
+	if len(bucket) == 0 {
+		delete(h.clients, client.UserID)
+	}
 }
 
 func (h *Hub) Publish(userID string, event Event) {
@@ -98,23 +104,29 @@ type TicketManager struct {
 	ttl     time.Duration
 }
 
-func NewTicketManager() *TicketManager { return &TicketManager{tickets: make(map[string]ticket), ttl: 30 * time.Second} }
+func NewTicketManager() *TicketManager {
+	return &TicketManager{tickets: make(map[string]ticket), ttl: 30 * time.Second}
+}
 
 func (m *TicketManager) Issue(userID string) (string, time.Time, error) {
 	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil { return "", time.Time{}, err }
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, err
+	}
 	value := base64.RawURLEncoding.EncodeToString(raw)
 	expires := time.Now().UTC().Add(m.ttl)
 	hash := sha256.Sum256([]byte(value))
 	m.mu.Lock()
 	m.cleanupLocked(time.Now().UTC())
-	m.tickets[hex.EncodeToString(hash[:])] = ticket{UserID:userID,ExpiresAt:expires}
+	m.tickets[hex.EncodeToString(hash[:])] = ticket{UserID: userID, ExpiresAt: expires}
 	m.mu.Unlock()
 	return value, expires, nil
 }
 
 func (m *TicketManager) Consume(value string) (string, bool) {
-	if len(value) < 32 || len(value) > 256 { return "", false }
+	if len(value) < 32 || len(value) > 256 {
+		return "", false
+	}
 	hash := sha256.Sum256([]byte(value))
 	key := hex.EncodeToString(hash[:])
 	now := time.Now().UTC()
@@ -123,12 +135,18 @@ func (m *TicketManager) Consume(value string) (string, bool) {
 	entry, ok := m.tickets[key]
 	delete(m.tickets, key)
 	m.cleanupLocked(now)
-	if !ok || !entry.ExpiresAt.After(now) { return "", false }
+	if !ok || !entry.ExpiresAt.After(now) {
+		return "", false
+	}
 	return entry.UserID, true
 }
 
 func (m *TicketManager) cleanupLocked(now time.Time) {
-	for key, entry := range m.tickets { if !entry.ExpiresAt.After(now) { delete(m.tickets,key) } }
+	for key, entry := range m.tickets {
+		if !entry.ExpiresAt.After(now) {
+			delete(m.tickets, key)
+		}
+	}
 }
 
 func waitForContext(ctx context.Context) { <-ctx.Done() }

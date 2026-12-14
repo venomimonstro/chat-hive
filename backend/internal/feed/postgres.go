@@ -13,7 +13,9 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore
 
 func (s *PostgresStore) List(ctx context.Context, userID, mode string, before time.Time, limit int) ([]Item, error) {
 	var beforeValue any
-	if !before.IsZero() { beforeValue = before }
+	if !before.IsZero() {
+		beforeValue = before
+	}
 	const query = `
 		WITH viewer_interests AS (
 			SELECT interest_slug FROM user_interests WHERE user_id=$1::uuid
@@ -79,30 +81,38 @@ func (s *PostgresStore) List(ctx context.Context, userID, mode string, before ti
 			c.created_at DESC,c.id DESC
 		LIMIT $4`
 	rows, err := s.pool.Query(ctx, query, userID, mode, beforeValue, limit)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 	items := make([]Item, 0, limit)
 	for rows.Next() {
 		var item Item
 		var mediaID, mimeType *string
 		var width, height *int
-		if err := rows.Scan(&item.ID,&item.AuthorID,&item.AuthorUsername,&item.AuthorName,&item.Kind,&item.Body,&item.RepliesCount,&item.ReactionsCount,&item.CreatedAt,&item.Reason,&item.Score,&mediaID,&mimeType,&width,&height); err != nil { return nil,err }
-		if mediaID != nil && mimeType != nil && width != nil && height != nil {
-			item.Cover=&MediaRef{ID:*mediaID,MimeType:*mimeType,Width:*width,Height:*height,URL:"/api/v1/media/"+*mediaID+"/content"}
+		if err := rows.Scan(&item.ID, &item.AuthorID, &item.AuthorUsername, &item.AuthorName, &item.Kind, &item.Body, &item.RepliesCount, &item.ReactionsCount, &item.CreatedAt, &item.Reason, &item.Score, &mediaID, &mimeType, &width, &height); err != nil {
+			return nil, err
 		}
-		items=append(items,item)
+		if mediaID != nil && mimeType != nil && width != nil && height != nil {
+			item.Cover = &MediaRef{ID: *mediaID, MimeType: *mimeType, Width: *width, Height: *height, URL: "/api/v1/media/" + *mediaID + "/content"}
+		}
+		items = append(items, item)
 	}
-	return items,rows.Err()
+	return items, rows.Err()
 }
 
 func (s *PostgresStore) SetFeedback(ctx context.Context, userID, postID, signal string) error {
-	result,err:=s.pool.Exec(ctx,`
+	result, err := s.pool.Exec(ctx, `
 		INSERT INTO feed_feedback(user_id,post_id,signal)
 		SELECT $1::uuid,p.id,$3
 		FROM posts p
 		WHERE p.id=$2::uuid AND p.deleted_at IS NULL AND p.visibility='public'
-		ON CONFLICT(user_id,post_id) DO UPDATE SET signal=EXCLUDED.signal,updated_at=now()`,userID,postID,signal)
-	if err!=nil{return err}
-	if result.RowsAffected()==0{return ErrInvalidFeedback}
+		ON CONFLICT(user_id,post_id) DO UPDATE SET signal=EXCLUDED.signal,updated_at=now()`, userID, postID, signal)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrInvalidFeedback
+	}
 	return nil
 }
