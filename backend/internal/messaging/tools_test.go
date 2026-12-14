@@ -1,0 +1,89 @@
+package messaging
+
+import (
+	"crypto/sha256"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/venomimonstro/chat-hive/backend/internal/identity"
+)
+
+func TestPrivacyAndSearchPostgres(t *testing.T) {
+	dsn := os.Getenv("CHAT_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated test database")
+	}
+	ctx := t.Context()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exec := func(q string, args ...any) {
+		if _, err := db.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	me, other, chat := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	exec("INSERT INTO users(id) VALUES($1),($2)", me, other)
+	defer exec("DELETE FROM users WHERE id IN ($1,$2)", me, other)
+	exec("INSERT INTO profiles(user_id,username,display_name,onboarding_completed_at) VALUES($1,$2,'Test',now())", other, "test"+other[:8])
+	exec("INSERT INTO user_identities(provider,user_id,provider_subject,verified_at) VALUES('phone',$1,'79000000011',now())", other)
+	exec("INSERT INTO chats(id,kind) VALUES($1,'direct')", chat)
+	defer exec("DELETE FROM chats WHERE id=$1", chat)
+	exec("INSERT INTO messages(chat_id,sender_id,client_message_id,sequence,body) SELECT $1,$2,gen_random_uuid(),i,'Привет' FROM generate_series(1,26) i", chat, other)
+	auth := identity.NewPostgresStore(db)
+	mux := http.NewServeMux()
+	NewHTTPHandler(nil, identity.NewService(auth, nil), slog.Default()).RegisterTools(mux, NewPostgresStore(db))
+	login := func(id string) string {
+		token := uuid.NewString()
+		hash := sha256.Sum256([]byte(token))
+		refresh := sha256.Sum256([]byte(uuid.NewString()))
+		until := time.Now().Add(time.Hour)
+		// Seed sessions directly to keep fixtures removable without changing the audit log.
+		exec("INSERT INTO sessions(user_id,auth_method,access_token_hash,refresh_token_hash,access_expires_at,expires_at) VALUES($1,'email',$2,$3,$4,$4)", id, hash[:], refresh[:], until)
+		return token
+	}
+	a, b := login(me), login(other)
+	call := func(token, method, path, body string, status int) string {
+		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	const phone = `{"query":"+79000000011"}`
+	call(a, "POST", "contacts/resolve", phone, 404)
+	call(b, "PUT", "me/phone-privacy", `{"open":true}`, 200)
+	if strings.Contains(call(a, "POST", "contacts/resolve", phone, 200), "79000000011") {
+		t.Fatal("phone disclosed")
+	}
+	call(b, "PUT", "me/phone-privacy", `{"open":false}`, 200)
+	call(a, "POST", "contacts/resolve", phone, 404)
+	search := func(before string, n int) {
+		body := call(a, "POST", "chats/"+chat+"/search", `{"query":"привет","before":`+before+`}`, 200)
+		if strings.Count(body, "Привет") != n {
+			t.Fatalf("expected %d matches", n)
+		}
+	}
+	search("0", 0)
+	exec("INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2)", chat, me)
+	search("0", 25)
+	search("2", 1)
+	exec("UPDATE chat_members SET left_at=now() WHERE chat_id=$1", chat)
+	search("0", 0)
+	exec("UPDATE users SET status='suspended' WHERE id=$1", me)
+	call(a, "POST", "contacts/resolve", phone, 401)
+	exec("UPDATE users SET status='active' WHERE id=$1", me)
+	call(a, "POST", "contacts/resolve", phone, 401)
+}

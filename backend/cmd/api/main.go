@@ -160,6 +160,7 @@ func main() {
 	calls := identity.NewCodeCall(pool, os.Getenv("CHAT_INTEGRATION_KEY"))
 	app.Register(func(mux *http.ServeMux) { identityHTTP.RegisterCalls(mux, calls); adminHTTP.RegisterCalls(mux, calls) })
 	app.Register(identityHTTP.Register)
+	app.Register(func(mux *http.ServeMux) { messagingHTTP.RegisterTools(mux, messagingStore) })
 	app.Register(accountDataHTTP.Register)
 	app.Register(preferencesHTTP.Register)
 	app.Register(onboardingHTTP.Register)

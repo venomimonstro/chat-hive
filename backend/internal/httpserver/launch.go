@@ -28,6 +28,12 @@ func coreAPIAllowed(method, path string) bool {
 		}
 		return false
 	}
+	if path == "/api/v1/me/phone-privacy" {
+		return match("GET", "PUT")
+	}
+	if path == "/api/v1/contacts/resolve" || (len(fragments) == 3 && fragments[0] == "chats" && fragments[2] == "search") {
+		return match("POST")
+	}
 	switch fragments[0] {
 	case "admin":
 		if path == "/api/v1/admin/integrations/smsru" {

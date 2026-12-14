@@ -86,3 +86,25 @@
 .messenger .messageBubble{cursor:pointer}
 .messenger .messageActions button{min-height:44px;font-size:14px}
 }
+.folders,.emojiGrid{display:flex;gap:5px;padding:5px 10px 10px;overflow:auto;flex:none}
+.folders button,.toolSheet button,.emojiGrid button{border:0;border-radius:20px;padding:10px 12px;color:var(--color-text);background:var(--color-bg);cursor:pointer;font-size:13px;font-weight:550;white-space:nowrap;transition:background .16s}
+.folders button[aria-pressed=true],.toolSheet button:hover{background:#2184df;color:white}
+.toolSheet{position:absolute;inset:67px 0 0 auto;z-index:6;width:min(410px,100%);background:var(--color-surface);overflow:auto;padding:12px;box-shadow:-10px 12px 40px #17345818;overflow-wrap:anywhere}
+.toolSheet .hiveBar{position:sticky;top:-12px;background:var(--color-surface);padding:10px 0}
+.toolSheet article{padding:16px 3px;border-bottom:1px solid var(--color-line)}
+.toolSheet article p{white-space:pre-wrap}
+.toolSheet .recipient{display:block;width:100%;padding:16px;text-align:left;margin-bottom:6px;white-space:normal}
+.toolSheet .hiveSearch{border:none;font-size:16px}
+.emojiGrid{align-self:center;max-width:min(750px,96%);flex-wrap:wrap;justify-content:center;max-height:28dvh;background:var(--color-surface);padding:8px;border-radius:20px}
+.emojiGrid button{background:transparent;font-size:24px;padding:6px;width:44px}
+.emojiGrid button:hover{background:var(--color-accent-soft)}
+.coreShell .messenger .messageComposer{grid-template-columns:42px minmax(0,1fr) 48px;align-items:end}
+.coreShell .messenger .messageComposer .pickEmoji{background:var(--color-surface);color:var(--blue);font-size:26px;cursor:pointer;width:42px;height:42px;margin-bottom:3px;padding:0}
+@media(max-width:820px){.toolSheet{top:58px}.folders button{font-size:12px;padding:10px}.messenger .messageRow{touch-action:pan-y pinch-zoom}}
+@media(prefers-reduced-motion:no-preference){
+ .toolSheet,.emojiGrid,.hiveMenu,.composerContext{animation:hiveRise .19s ease-out}
+ .chatRow,.sendMessageButton{transition:background .18s,transform .15s}
+ .sendMessageButton:active{transform:scale(.91)}
+ .messageEntry:last-child .messageBubble{animation:hiveRise .16s ease-out}
+}
+@keyframes hiveRise{from{transform:translateY(6px);opacity:.4}to{transform:none;opacity:1}}

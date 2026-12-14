@@ -51,7 +51,7 @@ func NewSMTPMagicLinkSender(config SMTPConfig) (*SMTPMagicLinkSender, error) {
 }
 
 func (s *SMTPMagicLinkSender) SendMagicLink(ctx context.Context, email, rawToken string) error {
-	link := strings.TrimRight(s.config.BaseURL, "/") + "?token=" + url.QueryEscape(rawToken)
+	link := strings.TrimRight(s.config.BaseURL, "/") + "#token=" + url.QueryEscape(rawToken)
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", s.config.Addr)
 	if err != nil {

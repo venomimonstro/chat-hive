@@ -112,6 +112,10 @@ func rateLimitMiddleware(limiter *RateLimiter, sink SecurityEventSink, resolveCl
 		}
 		rate, burst, bucketName := 20.0, 40.0, "general"
 		switch {
+		case r.URL.Path == "/api/v1/contacts/resolve":
+			rate, burst, bucketName = 0.1, 6, "contacts"
+		case strings.HasSuffix(r.URL.Path, "/search"):
+			rate, burst, bucketName = 1, 5, "history-search"
 		case r.URL.Path == "/api/v1/auth/email/start":
 			// Preserve strict anti-enumeration / SMTP abuse rate limits.
 			rate, burst, bucketName = 0.5, 8, "auth-start"

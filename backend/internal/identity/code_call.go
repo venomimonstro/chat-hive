@@ -26,7 +26,7 @@ var errUnavailable = errors.New("code call unavailable")
 var fourDigits = regexp.MustCompile("^[0-9]{4}$")
 var mobile = regexp.MustCompile("^79[0-9]{9}$")
 
-func normalizeMobile(raw string) string {
+func NormalizeMobile(raw string) string {
 	n := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(raw))
 	if strings.HasPrefix(n, "8") {
 		n = "7" + n[1:]
@@ -150,7 +150,7 @@ func proof(id, code string) []byte {
 	return mac.Sum(nil)
 }
 func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
-	phone := normalizeMobile(raw)
+	phone := NormalizeMobile(raw)
 	addr, err := netip.ParseAddr(ip)
 	if phone == "" || err != nil || !addr.IsGlobalUnicast() || addr.Unmap().IsPrivate() {
 		return "", errUnavailable
@@ -247,6 +247,10 @@ func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) 
 	if _, err = tx.Exec(ctx, "UPDATE code_call_requests SET state='used',proof=NULL WHERE id=$1", fingerprint(id)); err != nil {
 		return "", err
 	}
+	// Two valid challenges can complete concurrently on separate devices.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 42))", phone); err != nil {
+		return "", err
+	}
 	var uid string
 	var exists bool
 	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM user_identities WHERE provider='phone' AND provider_subject=$1)", phone).Scan(&exists); err != nil {
@@ -286,7 +290,7 @@ func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *CodeCall) {
 		var body struct {
 			Phone string `json:"phone"`
 		}
-		if decodeJSON(w, r, &body) != nil || normalizeMobile(body.Phone) == "" {
+		if decodeJSON(w, r, &body) != nil || NormalizeMobile(body.Phone) == "" {
 			writeAPIError(w, 400, "invalid_phone", "Укажите мобильный номер +7 9XX XXX XX XX")
 			return
 		}

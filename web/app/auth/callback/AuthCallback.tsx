@@ -1,35 +1,38 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { completeEmailLogin } from '../../../lib/api';
 import { useLanguage } from '../../../lib/language';
 
 export function AuthCallback() {
   const { language } = useLanguage();
   const en = language === 'en';
-  const params = useSearchParams();
+  const token = useRef("");
+  const [busy, setBusy] = useState(false);
   const router = useRouter();
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const token = params.get('token');
-    if (!token) {
-      setError('Ссылка для входа некорректна.');
-      return;
+    if (token.current) return;
+    const url = new URL(window.location.href);
+    token.current = new URLSearchParams(url.hash.slice(1)).get('token') || url.searchParams.get('token') || '';
+    window.history.replaceState(window.history.state, '', url.pathname);
+    if (!token.current) setError('Ссылка для входа некорректна.');
+  }, []);
+
+  async function confirmLogin() {
+    const value = token.current;
+    if (!value) return;
+    token.current = '';
+    setBusy(true);
+    try {
+      await completeEmailLogin(value);
+      router.replace('/onboarding');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось войти');
     }
-
-    let active = true;
-    completeEmailLogin(token)
-      .then(() => {
-        if (active) router.replace('/onboarding');
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Не удалось войти');
-      });
-
-    return () => { active = false; };
-  }, [params, router]);
+  }
 
   if (error) {
     return (
@@ -41,6 +44,14 @@ export function AuthCallback() {
       </div>
     );
   }
+
+  if (!busy) return (
+    <div className="authCallbackState">
+      <h1>{en ? 'Sign in to CHAT Hive' : 'Войти в CHAT Hive'}</h1>
+      <p>{en ? 'Continue only if you requested this link yourself.' : 'Продолжайте, только если сами запросили письмо на свою почту.'}</p>
+      <button className="uiButton uiButton--primary" onClick={confirmLogin}>{en ? 'Continue' : 'Подтвердить вход'}</button>
+    </div>
+  );
 
   return (
     <div className="authCallbackState" role="status" aria-live="polite">

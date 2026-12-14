@@ -68,6 +68,10 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 		return "", err
 	}
 
+	// Two valid challenges can complete concurrently on separate devices.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 42))", email); err != nil {
+		return "", err
+	}
 	var userID string
 	const findUser = `SELECT user_id::text FROM user_identities WHERE provider = 'email' AND email_normalized = $1`
 	err = tx.QueryRow(ctx, findUser, email).Scan(&userID)
@@ -94,7 +98,7 @@ func (s *PostgresStore) CreateSession(ctx context.Context, input CreateSessionIn
 	const query = `
  WITH created AS (
    INSERT INTO sessions (user_id, auth_method, refresh_token_hash, access_token_hash, user_agent, last_ip, access_expires_at, expires_at)
-   VALUES ($1::uuid, $2, $3, $4, $5, NULLIF($6, '')::inet, $7, $8)
+   SELECT id, $2, $3, $4, $5, NULLIF($6, '')::inet, $7, $8 FROM users WHERE id=$1::uuid AND status='active' FOR SHARE
    RETURNING id, user_id, last_ip, auth_method
  )
  INSERT INTO security_events(event_type,severity,user_id,session_id,source_ip,subject_type,subject_id,metadata)
@@ -111,7 +115,7 @@ func (s *PostgresStore) FindSessionByAccessTokenHash(ctx context.Context, tokenH
 	const query = `
 		SELECT user_id::text, id::text, auth_method, access_expires_at
 		FROM sessions
-		WHERE access_token_hash = $1 AND revoked_at IS NULL AND access_expires_at > $2 AND expires_at > $2`
+		WHERE EXISTS(SELECT 1 FROM users u WHERE u.id=sessions.user_id AND u.status='active') AND access_token_hash = $1 AND revoked_at IS NULL AND access_expires_at > $2 AND expires_at > $2`
 	var session AuthenticatedSession
 	if err := s.pool.QueryRow(ctx, query, tokenHash, now).Scan(&session.UserID, &session.SessionID, &session.AuthMethod, &session.ExpiresAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -133,7 +137,7 @@ func (s *PostgresStore) RotateRefreshToken(ctx context.Context, input RotateSess
 	const selectCurrent = `
 		SELECT user_id::text, id::text, auth_method, access_expires_at
 		FROM sessions
-		WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND expires_at > $2
+		WHERE EXISTS(SELECT 1 FROM users u WHERE u.id=sessions.user_id AND u.status='active') AND refresh_token_hash = $1 AND revoked_at IS NULL AND expires_at > $2
 		FOR UPDATE`
 	err = tx.QueryRow(ctx, selectCurrent, input.OldRefreshTokenHash, input.Now).Scan(&session.UserID, &session.SessionID, &session.AuthMethod, &session.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {

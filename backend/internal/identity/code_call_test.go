@@ -20,7 +20,7 @@ type fakeCallTransport func(*http.Request) (*http.Response, error)
 func (f fakeCallTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestCodeCallNumbers(t *testing.T) {
 	for s, want := range map[string]string{"+7 (999) 111-22-33": "79991112233", "89991112233": "79991112233", "79991112233": "79991112233", "4951234567": "", "79991112233x": "", "++79991112233": ""} {
-		if normalizeMobile(s) != want {
+		if NormalizeMobile(s) != want {
 			t.Error(s)
 		}
 	}

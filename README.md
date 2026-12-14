@@ -1,5 +1,7 @@
 # CHAT Hive
 
+[Установка и спринты 25–30](docs/SPRINTS_RU.md)
+
 CHAT is a mobile-first social messenger focused on fast communication, social discovery, creator growth and reliable operation on poor networks.
 
 ## Status (repository code, not deployment certification)

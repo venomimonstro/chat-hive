@@ -25,6 +25,7 @@ func main() {
 	flag.StringVar(&email, "email", "", "verified CHAT account email")
 	flag.StringVar(&role, "role", "", "admin role to grant")
 	flag.StringVar(&reason, "reason", "", "audit reason for this grant")
+	first := flag.Bool("first-owner", false, "bootstrap only if no admin exists")
 	flag.Parse()
 
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -69,16 +70,31 @@ func main() {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if *first {
+		if role != "owner" {
+			fatal("first-owner requires owner role")
+		}
+		if _, err := tx.Exec(ctx, "LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			fatal("cannot lock admin table")
+		}
+		var initialized bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM admin_users)").Scan(&initialized); err != nil || initialized {
+			fatal("admin setup unavailable or already complete")
+		}
+	}
 	var userID string
 	err = tx.QueryRow(ctx, `
 		SELECT ui.user_id::text
-		FROM user_identities ui
+		FROM user_identities ui JOIN users u ON u.id=ui.user_id AND u.status='active'
 		WHERE ui.provider='email'
 		  AND ui.email_normalized=$1
 		  AND ui.verified_at IS NOT NULL
 		LIMIT 1
 		FOR SHARE`, email).Scan(&userID)
 	if err == pgx.ErrNoRows {
+		if *first {
+			os.Exit(3)
+		}
 		fatal("verified CHAT account not found")
 	}
 	if err != nil {
@@ -92,6 +108,9 @@ func main() {
 			fatal("check passkey coverage: " + err.Error())
 		}
 		if passkeys == 0 {
+			if *first {
+				os.Exit(3)
+			}
 			fatal("owner/security role requires at least one existing passkey")
 		}
 	}

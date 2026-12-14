@@ -431,3 +431,9 @@ export async function confirmCall(challenge: string, code: string) {
   if (!res.ok) throw new Error(await parseError(res));
   setAccessToken((await res.json()).access_token);
 }
+
+export async function chatTool<T>(path:string, body?:object, method=body?'POST':'GET'):Promise<T>{
+  const response=await request('/api/v1/'+path,{method,body:body?JSON.stringify(body):undefined});
+  if(!response.ok) throw new Error(response.status===429?'Слишком часто. Повторите позже.':await parseError(response));
+  return response.json();
+}

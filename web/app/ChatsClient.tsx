@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {HistorySearch} from '../components/ChatTools';
+import {chatTool} from '../lib/api';
 import { ChatIcon } from '../components/ChatIcon';
 import { AppShell } from '../components/AppShell';
 import { Avatar, Badge, Button, IconButton, Skeleton } from '../components/ui';
@@ -56,6 +58,11 @@ export function ChatsClient() {
   const [messageLoading, setMessageLoading] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
+  const [folder,setFolder]=useState('all');
+  const [finding,find]=useState(false);
+  const [emoji,pick]=useState(false);
+  const [forward,share]=useState<LocalMessage|null>(null);
+  const touch=useRef<{x:number;y:number}|null>(null);
   const [search, setSearch] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [showNewChat, setShowNewChat] = useState(false);
@@ -107,7 +114,7 @@ export function ChatsClient() {
   function chooseChat(chat: ChatSummary | null, navigating = false) {
     // React effects run after render. Update the guard synchronously so
     // responses from the previous conversation cannot mutate the new view.
-    setAway(false);
+    setAway(false);find(false);pick(false);share(null);
     setMenu(false);
     draftVersion.current++;
     const oldID = selectedIdRef.current;
@@ -263,7 +270,7 @@ export function ChatsClient() {
       .then(async (session) => {
         if (!mounted) return;
         if (!session) {
-          window.location.replace('/login');
+          window.location.replace('/welcome');
           return;
         }
         // Establish account ownership BEFORE fetching chats. A transient
@@ -304,7 +311,7 @@ export function ChatsClient() {
       selectedIdRef.current = '';
       setSelected(null);
       setMessages([]);
-      setChats([]);
+      setChats([]);share(null);find(false);pick(false);setNewUsername('');setSearch('');
       setDraft('');
       setUserId('');
     }
@@ -374,7 +381,7 @@ export function ChatsClient() {
         event.preventDefault();
         searchInputRef.current?.focus();
       } else if (event.key === 'Escape') {
-        setMenu(false);
+        setMenu(false);pick(false);find(false);share(null);
         if (activeActions) setActiveActions('');
         if (showNewChat) setShowNewChat(false);
         if (!isTyping && selectedIdRef.current) searchInputRef.current?.blur();
@@ -518,10 +525,10 @@ export function ChatsClient() {
   }, [selected?.chat_id, messages]);
 
   const filteredChats = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    if (!needle) return chats.filter((chat) => chat.kind === 'direct');
-    return chats.filter((chat) => chat.kind === 'direct').filter((chat) => `${chatName(chat)} ${chat.peer_username ?? ''}`.toLowerCase().includes(needle));
-  }, [chats, search]);
+    const needle = search.trim().replace(/^@/,'').toLowerCase();
+    return chats.filter(c => c.kind === 'direct' && (folder==='all' || (folder==='unread'? c.unread_count>0 : c.request_pending)) &&
+      [chatName(c),c.peer_username].some(v=>v?.toLowerCase().includes(needle)));
+  },[chats,search,folder]);
 
   // Never render a previous conversation's messages during React's
   // transitional render before selection effects have applied.
@@ -544,7 +551,7 @@ export function ChatsClient() {
 
   useEffect(() => {
     const id = selected?.chat_id;
-    if (!id || !newestIncoming || messageLoading || away || !userId) return;
+    if (finding || forward || !id || !newestIncoming || messageLoading || away || !userId) return;
     let timer = 0, disposed = false, busy = false;
     const acknowledge = async () => {
       const pane = messageListRef.current;
@@ -575,7 +582,7 @@ export function ChatsClient() {
       window.removeEventListener('online',schedule);
       document.removeEventListener('visibilitychange',schedule);
     };
-  },[selected?.chat_id, selected?.last_read_sequence, newestIncoming, userId, away, messageLoading]);
+  },[selected?.chat_id, selected?.last_read_sequence, newestIncoming, userId, away, messageLoading, finding, forward]);
 
   async function loadOlder() {
     if (!selected || olderLoading || !hasOlder) return;
@@ -623,13 +630,15 @@ export function ChatsClient() {
 
   async function createChat(event: FormEvent) {
     event.preventDefault();
-    const username = newUsername.trim().replace(/^@/, '').toLowerCase();
-    if (!/^[a-z0-9_]{3,32}$/.test(username) || createPendingRef.current) return;
+    const query = newUsername.trim();
+    if (query.length<3 || createPendingRef.current) return;
     const owner = accountRef.current;
     createPendingRef.current = true;
     setError('');
     setCreatingChat(true);
     try {
+      const {username,name}=await chatTool<{username:string;name:string}>('contacts/resolve',{query});
+      if(accountRef.current!==owner||!window.confirm((en?'Open chat with ':'Открыть чат с ')+name+' (@'+username+')?'))return;
       const chat = await ensureDirectChat(username);
       if (!owner || accountRef.current !== owner) return;
       setChats((current) => [chat, ...current.filter((item) => item.chat_id !== chat.chat_id)]);
@@ -677,6 +686,7 @@ export function ChatsClient() {
     if (!selected || !accountRef.current || accountRef.current !== userId) return;
     const text = draft.trim();
     if (!text || saving.current) return;
+    pick(false);
     if (selected.request_pending && selected.last_message && !editing) {
       setError(en ? 'Wait for your invitation to be accepted.' : 'Дождитесь принятия запроса на переписку.');
       return;
@@ -808,10 +818,11 @@ export function ChatsClient() {
           </header>
           {menu && <nav className="hiveMenu"><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>}
           <div className="listTitle"><h1>{t.chats}</h1><a href="/requests">{en?'Requests':'Запросы'}</a></div>
+          <nav className="folders">{[['all',en?'All':'Все'],['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
-              <input autoFocus value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="@username" aria-label={t.username} />
-              <Button type="submit" disabled={creatingChat || !/^[a-z0-9_]{3,32}$/.test(newUsername.trim().replace(/^@/, '').toLowerCase())}>{creatingChat ? t.loading : t.open}</Button>
+              <input autoFocus value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="@username / +7…" maxLength={80} aria-label={t.username} />
+              <Button type="submit" disabled={creatingChat || newUsername.trim().length<3}>{creatingChat ? t.loading : t.open}</Button>
             </form>
           ) : null}
           {!selected && error ? <div className="messengerError" role="alert">{error}</div> : null}
@@ -847,10 +858,24 @@ export function ChatsClient() {
                 <IconButton className="conversationBack" type="button" aria-label={t.back} onClick={() => history.state?.hiveChat ? history.back() : chooseChat(null)}><ChatIcon name="back"/></IconButton>
                 <Avatar name={chatName(selected)} size="sm" />
                 <div className="conversationIdentity"><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</div>
-                <span className="connectionStatus" title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
+                <IconButton aria-label={en?'Search chat':'Поиск по чату'} onClick={()=>find(!finding)}><ChatIcon name="search"/></IconButton>
+                <span className="connectionStatus"  title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
               </header>
               {error ? <div className="conversationError" role="alert">{error}</div> : null}
-              <div className="messageList" ref={messageListRef} role="log" aria-label={t.message} aria-relevant="additions" onScroll={(event) => {
+              {finding&&<HistorySearch key={selected.chat_id} id={selected.chat_id} en={en} close={()=>find(false)} reply={beginReply}/>}
+              {forward&&<section className="toolSheet"><div className="listTitle"><strong>{en?'Forward as draft':'Переслать как черновик'}</strong><button onClick={()=>share(null)} aria-label="Закрыть"><ChatIcon name="close"/></button></div>
+                <p>{forward.body.slice(0,120)}</p>
+                {chats.filter(c=>c.kind==='direct'&&c.chat_id!==selected.chat_id&&!c.request_pending).map(c=><button className="recipient" key={c.chat_id} onClick={()=>{
+                  const old=draftsRef.current.get(c.chat_id);
+                  if(old&&!window.confirm(en?'Replace the existing draft?':'Заменить существующий черновик?'))return;
+                  draftsRef.current.set(c.chat_id,forward.body);
+                  chooseChat(c);
+                  composer.current?.focus();
+                }}>{chatName(c)} · @{c.peer_username}</button>)}
+                {moreChats&&<button onClick={loadMoreChats}>{en?'More':'Загрузить ещё'}</button>}
+                {!chats.some(c=>c.chat_id!==selected.chat_id&&!c.request_pending)&&<p>{en?'No other accepted chats':'Нет других принятых диалогов'}</p>}
+              </section>}
+              <div className="messageList"  ref={messageListRef} role="log" aria-label={t.message} aria-relevant="additions" onScroll={(event) => {
                 const pane = event.currentTarget;
                 const gap = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
                 setAway(gap > 12);
@@ -872,11 +897,21 @@ export function ChatsClient() {
                   return (
                     <div className="messageEntry" key={message.sender_id+':'+message.client_message_id}>
                     {startsDay && <div className="dayChip">{date.toDateString() === new Date().toDateString() ? (en?'Today':'Сегодня') : date.toLocaleDateString(en?'en-US':'ru-RU',{day:'numeric', month:'long',year:'numeric'})}</div>}
-                    <div className={`messageRow ${mine ? 'isMine' : ''}`}>
+                    <div onTouchStart={e=>{const t=e.touches[0];touch.current=e.touches.length===1?{x:t.clientX,y:t.clientY}:null;}}
+                      onTouchCancel={()=>{touch.current=null;}}
+                      onTouchEnd={e=>{
+                        const start=touch.current;touch.current=null;
+                        if(!start||message.deleted_at||message.local_status)return;
+                        const end=e.changedTouches[0], dx=end.clientX-start.x;
+                        if(Math.abs(dx)<72||Math.abs(end.clientY-start.y)>32)return;
+                        setActiveActions('');
+                        if(dx<0)beginReply(message);else share(message);
+                      }} className={`messageRow ${mine ? 'isMine' : ''}`}>
                       <div onClick={event=>{
                         if (!message.local_status && !message.deleted_at && !(event.target as Element).closest('button') && !window.getSelection()?.toString())
                           setActiveActions(prev=>prev===message.id?'':message.id);
                       }} className={`messageBubble ${message.local_status === 'failed' ? 'isFailed' : ''}`}>
+                        {message.reply_to_id && !replied && <small>{en?'Reply to earlier message':'Ответ на более раннее сообщение'}</small>}
                         {replied ? <button className="messageReplyPreview" type="button" onClick={() => document.getElementById(`message-${replied.id}`)?.scrollIntoView({ block: 'center' })}>{replied.body || t.removed}</button> : null}
                         <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : message.body}</p>
                         <div className="messageMeta">
@@ -891,6 +926,7 @@ export function ChatsClient() {
                             <button className="messageActionToggle" type="button" aria-label={language === 'en' ? 'Message actions' : 'Действия с сообщением'} aria-expanded={activeActions === message.id} onClick={() => setActiveActions((id) => id === message.id ? '' : message.id)}>···</button>
                             {activeActions === message.id ? <div className="messageActions">
                               <button type="button" onClick={() => { beginReply(message); setActiveActions(''); }}>{t.reply}</button>
+                              <button type="button" onClick={()=>{share(message);setActiveActions('');}}>{en?'Forward':'Переслать'}</button>
                               {mine ? <button type="button" onClick={() => { beginEdit(message); setActiveActions(''); }}>{t.edit}</button> : null}
                               {mine ? <button type="button" className="danger" onClick={() => { void removeMessage(message); setActiveActions(''); }}>{t.delete}</button> : null}
                             </div> : null}
@@ -909,8 +945,17 @@ export function ChatsClient() {
                   <button type="button" onClick={cancelComposerContext} aria-label={t.cancel}>✕</button>
                 </div>
               ) : null}
-              <form className="messageComposer" onSubmit={send}>
+              {emoji&&<div className="emojiGrid">{Array.from('😀😄😂😊😉😍😘😎🥳🤔😅😭😱😴😇😡👍👏🙏🔥💙❤💯✅🎉🚀👌🤝🌹☕').map(icon=><button key={icon} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{
+                const box=composer.current;if(!box)return;
+                const at=box.selectionStart;
+                const value=draft.slice(0,at)+icon+draft.slice(box.selectionEnd);
+                if(value.length>4096)return;
+                draftVersion.current++;setDraft(value);if(!editing)draftsRef.current.set(selected.chat_id,value);
+                box.focus();requestAnimationFrame(()=>box.setSelectionRange(at+icon.length,at+icon.length));
+              }}>{icon}</button>)}</div>}
+              <form className="messageComposer"  onSubmit={send}>
                 
+                <button type="button" className="pickEmoji" aria-label="Эмодзи" aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(!emoji)}>☺</button>
                 <textarea ref={composer} value={draft} onChange={(e) => {
                   const next = e.target.value;
                   draftVersion.current++;
