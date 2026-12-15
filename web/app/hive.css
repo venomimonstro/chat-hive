@@ -116,3 +116,19 @@
 .downloadFile a,.downloadFile button{display:block}
 .messageBubble a,.toolSheet a{overflow-wrap:anywhere;text-decoration:underline;color:inherit}
 .downloadFile audio,.filePanel audio{display:block;width:min(100%,290px);max-width:60vw;margin:8px 0}.toolSheet .downloadFile img{max-height:210px;border-radius:12px}
+.roomPanel{z-index:20;max-height:calc(100dvh - 75px)}
+.roomPanel fieldset{border:0;padding:4px;min-width:0}
+.roomPanel label,.roomPanel input{display:block;width:100%;margin:14px 0 8px}
+.roomPanel input{border:1px solid var(--color-line);border-radius:14px;background:var(--color-surface);color:inherit;font-size:16px;padding:12px}
+.roomPanel button{margin:4px 2px}
+.roomPanel button:disabled{opacity:.45}
+.roomPanel article{overflow-wrap:anywhere}
+.roomSender{display:block;color:#1966ad;font-weight:600;font-size:13px}
+.pinnedText{flex:none;border:0;border-left:4px solid var(--blue);padding:9px;background:var(--color-surface);color:var(--color-text);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.messageBubble .reactionChip{border:0;border-radius:20px;padding:5px 9px;background:#fff9;color:#16334a;margin:3px}
+.messageBubble .reactionChip[aria-pressed=true]{background:#1767bf;color:white}
+.messenger .messageActions{display:flex;flex-wrap:wrap;gap:4px}
+.photoGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.photoGrid article{min-width:0;overflow-wrap:anywhere;font-size:13px}
+.photoGrid img{width:100%;aspect-ratio:1;object-fit:cover}
+.hiveMenu button{border:0;color:inherit;background:transparent;padding:10px;text-align:left;cursor:pointer;font:inherit}

@@ -5,6 +5,12 @@ import {AdminNav} from '../AdminNav';
 import {smsSettings, SMSSettings} from '../../../lib/admin';
 
 export default function Integrations(){
+  const [rooms,toggle]=useState<boolean>();
+  async function groups(value?:boolean){
+    try{toggle((await chatTool<{enabled:boolean}>('admin/group-policy',value===undefined?undefined:{enabled:value},value===undefined?'GET':'PUT')).enabled)}
+    catch{setError('Не удалось обновить режим групп')}
+  }
+  useEffect(()=>{void groups()},[]);
   const [code,mode]=useState<boolean>();
   async function mail(change?:boolean){
     try{const r=await chatTool<{code:boolean}>('admin/integrations/email',change===undefined?undefined:{code:change},change===undefined?'GET':'PUT');mode(r.code)}
@@ -40,7 +46,8 @@ export default function Integrations(){
   }
   return <main className="adminShell">
     <AdminNav roles={settings?['owner']:[]}/>
-    {code!==undefined&&<section><h2>Вход и регистрация по почте</h2><label>Подтверждение <select value={code?'code':'link'} onChange={e=>mail(e.target.value==='code')}><option value="link">Одноразовая ссылка</option><option value="code">Код из письма</option></select></label></section>}
+    {rooms!==undefined&&<section className="uiSurface smsPanel"><h2>Групповые чаты</h2><label><input type="checkbox" checked={rooms} onChange={e=>groups(e.target.checked)}/> Разрешить группы</label><p>При отключении история сохраняется. Доступ к группам и приглашениям приостанавливается.</p></section>}
+    {code!==undefined&&<section><h2>Вход и регистрация по почте</h2><label>По умолчанию <select value={code?'code':'link'} onChange={e=>mail(e.target.value==='code')}><option value="link">Одноразовая ссылка</option><option value="code">Код из письма</option></select></label></section>}
     <section className="adminContent">
       <header className="adminHeader"><div><span>ВХОД И РЕГИСТРАЦИЯ</span><h1>Интеграции</h1></div></header>
       {error && <p role="alert" className="adminError">{error}</p>}

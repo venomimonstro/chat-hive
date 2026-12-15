@@ -112,6 +112,8 @@ func rateLimitMiddleware(limiter *RateLimiter, sink SecurityEventSink, resolveCl
 		}
 		rate, burst, bucketName := 20.0, 40.0, "general"
 		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/v1/groups") && r.Method == "POST":
+			rate, burst, bucketName = 0.2, 6, "group-write"
 		case strings.HasSuffix(r.URL.Path, "/files"):
 			rate, burst, bucketName = 6, 20, "file-upload"
 		case r.URL.Path == "/api/v1/contacts/resolve":

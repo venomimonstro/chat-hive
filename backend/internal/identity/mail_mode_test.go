@@ -43,4 +43,12 @@ func TestMailModes(t *testing.T) {
 			t.Fatal("wrong stored digest")
 		}
 	}
+	for _, method := range []string{"link", "code"} {
+		if err := svc.startEmail(ctx, "fixture@example.org", "127.0.0.1", method); err != nil {
+			t.Fatal(err)
+		}
+		if (len(sender.token) == 13) != (method == "code") {
+			t.Fatal("explicit method ignored")
+		}
+	}
 }

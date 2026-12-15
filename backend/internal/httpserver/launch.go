@@ -37,6 +37,30 @@ func coreAPIAllowed(method, path string) bool {
 	if path == "/api/v1/contacts/resolve" || (len(fragments) == 3 && fragments[0] == "chats" && fragments[2] == "search") {
 		return match("POST")
 	}
+	if path == "/api/v1/me/marks" {
+		return match("POST")
+	}
+	if path == "/api/v1/me/group-policy" {
+		return match("GET")
+	}
+	if path == "/api/v1/admin/group-policy" {
+		return match("GET", "PUT")
+	}
+	if fragments[0] == "groups" {
+		switch len(fragments) {
+		case 1:
+			return match("POST")
+		case 2:
+			return fragments[1] == "join" && match("POST") || match("GET")
+		case 3:
+			return fragments[2] == "members" && match("GET") || fragments[2] == "leave" && match("POST") || fragments[2] == "invites" && match("POST", "DELETE") || fragments[2] == "owner" && match("POST")
+		case 4:
+			return fragments[2] == "members" && match("DELETE")
+		case 5:
+			return fragments[2] == "members" && fragments[4] == "role" && match("PUT")
+		}
+		return false
+	}
 	switch fragments[0] {
 	case "admin":
 		if path == "/api/v1/admin/integrations/smsru" || path == "/api/v1/admin/integrations/email" {

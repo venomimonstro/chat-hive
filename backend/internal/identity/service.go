@@ -107,6 +107,9 @@ func NewService(store Store, sender MagicLinkSender) *Service {
 }
 
 func (s *Service) StartEmailLogin(ctx context.Context, email, requestIP string) error {
+	return s.startEmail(ctx, email, requestIP, "")
+}
+func (s *Service) startEmail(ctx context.Context, email, requestIP, method string) error {
 	normalized, err := normalizeEmail(email)
 	if err != nil {
 		return err
@@ -130,7 +133,7 @@ func (s *Service) StartEmailLogin(ctx context.Context, email, requestIP string) 
 		if err := db.pool.QueryRow(ctx, "SELECT code FROM mail_policy").Scan(&code); err != nil {
 			return err
 		}
-		if code {
+		if method == "code" || code && method == "" {
 			var seed [8]byte
 			if _, err := rand.Read(seed[:]); err != nil {
 				return err

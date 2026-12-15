@@ -17,6 +17,7 @@ export function LoginForm() {
   const [phone,setPhone]=useState(false);
   useEffect(()=>{void phoneEnabled().then(setAvailable).catch(()=>setAvailable(false));},[]);
   const params = useSearchParams();
+  const [method,select]=useState('');
   const [code,setCode]=useState("");
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'yandex' | 'passkey'>('idle');
@@ -33,7 +34,8 @@ export function LoginForm() {
     setError('');
     try {
       void recordGrowthEvent('login_started');
-      await startEmailLogin(email);
+      const choice=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')||'';
+      select(choice);setCode('');await startEmailLogin(email,choice);
       setStatus('sent');
     } catch (err) {
       setStatus('idle');
@@ -75,12 +77,12 @@ export function LoginForm() {
         <div className="authMark">✓</div>
         <span className="eyebrow">CHAT</span>
         <h1>{t.checkMail}</h1>
-        <p>Откройте ссылку из письма или введите код, отправленный на <strong>{email}</strong>.</p>
-        <form onSubmit={async e=>{e.preventDefault();try{await completeEmailLogin(code.trim().toUpperCase());window.location.replace('/onboarding')}catch{setError('Проверьте код или запросите новое письмо')}}}>
+        <p>{method==='link'?'Откройте одноразовую ссылку из письма для':method==='code'?'Введите код из письма для':'Проверьте почту'} <strong>{email}</strong>.</p>
+        {method!=='link'&&<form onSubmit={async e=>{e.preventDefault();try{await completeEmailLogin(code.trim().toUpperCase());window.location.replace('/onboarding')}catch{setError('Проверьте код или запросите новое письмо')}}}>
           <input required autoComplete="one-time-code" aria-label="Код из письма" placeholder="Код из письма" value={code} onChange={e=>setCode(e.target.value)} maxLength={13} minLength={13}/>
           <Button type="submit" fullWidth>Войти по коду</Button>
           <p role="alert">{error}</p>
-        </form>
+        </form>}
         <Button variant="secondary" fullWidth onClick={() => setStatus('idle')}>{t.changeEmail}</Button>
       </Surface>
     );
@@ -111,6 +113,8 @@ export function LoginForm() {
         <Button type="submit" fullWidth disabled={status !== 'idle'}>
           {status === 'sending' ? t.sendingLink : t.continue}
         </Button>
+        <button type="submit" className="uiButton" value="link" disabled={status!=='idle'}>Получить ссылку на почту</button>
+        <button type="submit" className="uiButton" value="code" disabled={status!=='idle'}>Получить код на почту</button>
       </form>
       <div className="authDivider"><span>{t.or}</span></div>
       <Button variant="secondary" fullWidth disabled={status !== 'idle'} onClick={passkeyLogin}>

@@ -79,7 +79,7 @@ func (l *Listener) listenOnce(ctx context.Context) error {
 func (l *Listener) chatRecipients(ctx context.Context, chatID string) ([]string, error) {
 	rows, err := l.pool.Query(ctx, `SELECT cm.user_id::text FROM chat_members cm
     JOIN chats c ON c.id=cm.chat_id
-    WHERE cm.chat_id=$1::uuid AND cm.left_at IS NULL AND (NOT $2::boolean OR c.kind='direct')`, chatID, l.coreOnly)
+    WHERE cm.chat_id=$1::uuid AND cm.left_at IS NULL AND (NOT $2::boolean OR (c.kind='direct' OR (SELECT enabled FROM group_policy)))`, chatID, l.coreOnly)
 	if err != nil {
 		return nil, err
 	}

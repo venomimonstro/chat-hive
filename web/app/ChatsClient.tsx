@@ -1,6 +1,9 @@
 'use client';
 
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {TabAlerts} from '../components/TabAlerts';
+import {Rooms} from '../components/Rooms';
+import {GroupMember,listGroupMembers,getGroup} from '../lib/api';
 import {Attach,Content} from '../components/Transfer';
 import {HistorySearch} from '../components/ChatTools';
 import {chatTool} from '../lib/api';
@@ -526,11 +529,63 @@ export function ChatsClient() {
     if (shouldStickToBottomRef.current) pane.scrollTop = pane.scrollHeight;
   }, [selected?.chat_id, messages]);
 
+  const [groups,enableGroups]=useState(false),[rooms,panel]=useState<'new'|'members'|''>('');
+  const [people,members]=useState<GroupMember[]>([]),[revision,update]=useState(0);
+  const roomId=selected?.kind==='group'?selected.chat_id:'';
+  useEffect(()=>{
+    if(!userId)return;
+    let live=true;
+    members([]);panel('');
+    async function check(){
+      try{
+        const {enabled}=await chatTool<{enabled:boolean}>('me/group-policy');
+        if(!live)return;
+        enableGroups(enabled);
+        if(!enabled){
+          setFolder(prev=>prev==='groups'?'all':prev);
+          setChats(prev=>prev.some(c=>c.kind==='group')?prev.filter(c=>c.kind==='direct'):prev);panel('');
+          if(roomId&&selectedIdRef.current===roomId){historyCacheRef.current.delete(roomId);chooseChat(null)}
+        }else if(roomId){
+          try{
+            await getGroup(roomId);
+            const rows=await listGroupMembers(roomId);
+            if(live)members(rows);
+          }catch{if(live&&selectedIdRef.current===roomId){historyCacheRef.current.delete(roomId);chooseChat(null);setChats(prev=>prev.filter(c=>c.chat_id!==roomId))}}
+        }
+      }catch{if(live)enableGroups(false)}
+    }
+    void check();const timer=setInterval(check,15000);
+    return()=>{live=false;clearInterval(timer)}
+  },[userId,roomId,revision]);
+  type Saved={id:string;body:string};
+  type Marks={folders?:Record<string,string>;pin?:Saved;saved?:Saved[];reactions?:{id:string;reaction:string;n:number;mine:boolean}[]};
+  const [meta,storeMeta]=useState<{owner:string;chat:string;data:Marks}>();
+  const [library,openLibrary]=useState(false),[label,setLabel]=useState('');
+  const markVersion=useRef(0);
+  const current=selected?.chat_id||'';
+  const marks:Marks=meta?.owner===userId&&meta?.chat===current?meta.data:{};
+  const folders=meta?.owner===userId?meta?.data.folders:undefined;
+  const target=current||chats[0]?.chat_id;
+  async function mark(action='',message='',value=''){
+    if(!target||!userId)return;
+    const version=++markVersion.current;
+    try{
+      const data=await chatTool<Marks>('me/marks',{chat:target,action,message,value});
+      if(version!==markVersion.current||accountRef.current!==userId)return;
+      storeMeta({owner:userId,chat:target,data});
+      if(action==='folder'){setFolder('all');openLibrary(false)}
+    }catch{if(action)setError('Не удалось сохранить изменение')}
+  }
+  useEffect(()=>{
+    openLibrary(false);setLabel('');void mark();
+    const timer=setInterval(()=>{if(current&&!document.hidden)void mark()},18000);
+    return()=>{clearInterval(timer);markVersion.current++};
+  },[target,userId,current]);
   const filteredChats = useMemo(() => {
     const needle = search.trim().replace(/^@/,'').toLowerCase();
-    return chats.filter(c => c.kind === 'direct' && (folder==='all' || (folder==='unread'? c.unread_count>0 : c.request_pending)) &&
+    return chats.filter(c => (c.kind === 'direct'||groups) && (folder==='all'||(folder.startsWith('custom:')&&folders?.[c.chat_id]===folder.slice(7))||(folder==='groups'&&c.kind==='group') || (folder==='unread'? c.unread_count>0 : folder==='pending'&&c.request_pending)) &&
       [chatName(c),c.peer_username].some(v=>v?.toLowerCase().includes(needle)));
-  },[chats,search,folder]);
+  },[chats,search,folder,groups,folders]);
 
   // Never render a previous conversation's messages during React's
   // transitional render before selection effects have applied.
@@ -819,9 +874,10 @@ export function ChatsClient() {
             <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K"/></label>
             <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
-          {menu && <nav className="hiveMenu"><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>}
-          <div className="listTitle"><h1>{t.chats}</h1><a href="/requests">{en?'Requests':'Запросы'}</a></div>
-          <nav className="folders">{[['all',en?'All':'Все'],['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
+          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
+          <div className="listTitle"><h1>{t.chats}</h1>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}</a></div>
+          {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
+          <nav className="folders">{[...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['all',en?'All':'Все'],['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
               <input autoFocus value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="@username / +7…" maxLength={80} aria-label={t.username} />
@@ -861,10 +917,24 @@ export function ChatsClient() {
                 <IconButton className="conversationBack" type="button" aria-label={t.back} onClick={() => history.state?.hiveChat ? history.back() : chooseChat(null)}><ChatIcon name="back"/></IconButton>
                 <Avatar name={chatName(selected)} size="sm" />
                 <div className="conversationIdentity"><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</div>
-                <IconButton aria-label={en?'Search chat':'Поиск по чату'} onClick={()=>find(!finding)}><ChatIcon name="search"/></IconButton>
+                <IconButton aria-label="Информация и избранное" onClick={()=>{setLabel(folders?.[current]||'');openLibrary(!library);find(false);panel('')}}>•••</IconButton>
+                <IconButton aria-label={en?'Search chat' :'Поиск по чату'} onClick={()=>{openLibrary(false);panel('');find(!finding)}}><ChatIcon name="search"/></IconButton>
                 <span className="connectionStatus"  title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
               </header>
               {error ? <div className="conversationError" role="alert">{error}</div> : null}
+              {marks.pin&&<button className="pinnedText" onClick={()=>openLibrary(true)}>📌 {marks.pin.body.slice(0,90)}</button>}
+              {library&&<section className="toolSheet roomPanel">
+              <div className="listTitle"><strong>Настройки чата</strong><button onClick={()=>openLibrary(false)}>Закрыть</button></div>
+              {roomId&&groups&&<button onClick={()=>{openLibrary(false);panel('members')}}>Участники и приглашения</button>}
+              <label>Моя папка<input maxLength={24} value={label} placeholder="Например, Работа" onChange={e=>setLabel(e.target.value)}/></label>
+              <button onClick={()=>mark('folder','',label)}>Сохранить</button>
+              {folders?.[current]&&<button onClick={()=>mark('folder')}>Убрать из папки</button>}
+              {marks.pin&&<article><strong>Закреплено для меня</strong><p>{marks.pin.body}</p><button onClick={()=>mark('pin',marks.pin!.id)}>Открепить</button></article>}
+              <h3>Избранное этого чата</h3>
+              {!marks.saved?.length&&<p>Нажмите на сообщение и выберите «В избранное».</p>}
+              {marks.saved?.map(m=><article key={m.id}><Content scope={scope} chat={current} text={m.body}/><button onClick={()=>mark('save',m.id)}>Убрать</button></article>)}
+              </section>}
+              {groups&&roomId&&rooms==='members' &&<Rooms id={roomId} me={userId} members={people} refresh={()=>update(v=>v+1)} close={()=>panel('')}/>}
               {finding&&<HistorySearch scope={scope} key={selected.chat_id} id={selected.chat_id} en={en} close={()=>find(false)} reply={beginReply}/>}
               {forward&&<section className="toolSheet"><div className="listTitle"><strong>{en?'Forward as draft':'Переслать как черновик'}</strong><button onClick={()=>share(null)} aria-label="Закрыть"><ChatIcon name="close"/></button></div>
                 <p>{forward.body.slice(0,120)}</p>
@@ -916,7 +986,9 @@ export function ChatsClient() {
                       }} className={`messageBubble ${message.local_status === 'failed' ? 'isFailed' : ''}`}>
                         {message.reply_to_id && !replied && <small>{en?'Reply to earlier message':'Ответ на более раннее сообщение'}</small>}
                         {replied ? <button className="messageReplyPreview" type="button" onClick={() => document.getElementById(`message-${replied.id}`)?.scrollIntoView({ block: 'center' })}>{replied.body || t.removed}</button> : null}
+                        {roomId&&!mine&&<span className="roomSender">{people.find(p=>p.user_id===message.sender_id)?.display_name||'Участник'}</span>}
                         <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : <Content scope={scope} key={message.chat_id+message.id+message.body.slice(0,42)} chat={message.chat_id} text={message.body}/>}</p>
+                        {!message.deleted_at&&marks.reactions?.filter(r=>r.id===message.id).map(r=><button className="reactionChip" key={r.reaction} aria-pressed={r.mine} onClick={()=>mark('react',message.id,r.reaction)}>{r.reaction} {r.n}</button>)}
                         <div className="messageMeta">
                           <time dateTime={message.created_at}>{date.toLocaleTimeString(en?'en-GB':'ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
                           {mine && !message.local_status && <span className="receipt" role="img" aria-label={status} title={status}><ChatIcon name={read?'read':'sent'}/></span>}
@@ -928,6 +1000,9 @@ export function ChatsClient() {
                           <div className="messageActionContainer">
                             <button className="messageActionToggle" type="button" aria-label={language === 'en' ? 'Message actions' : 'Действия с сообщением'} aria-expanded={activeActions === message.id} onClick={() => setActiveActions((id) => id === message.id ? '' : message.id)}>···</button>
                             {activeActions === message.id ? <div className="messageActions">
+                              {['👍','❤️','😂'].map(icon=><button key={icon} onClick={()=>{void mark('react',message.id,icon);setActiveActions('')}}>{icon}</button>)}
+                              <button onClick={()=>{void mark('save',message.id);setActiveActions('')}}>{marks.saved?.some(m=>m.id===message.id)?'Убрать из избранного':'В избранное'}</button>
+                              <button onClick={()=>{void mark('pin',message.id);setActiveActions('')}}>{marks.pin?.id===message.id?'Открепить':'Закрепить для меня'}</button>
                               <button type="button" onClick={() => { beginReply(message); setActiveActions(''); }}>{t.reply}</button>
                               <button type="button" disabled={message.body.startsWith("file:")} onClick={()=>{share(message);setActiveActions('');}}>{en?'Forward':'Переслать'}</button>
                               {mine ? <button type="button" onClick={() => { beginEdit(message); setActiveActions(''); }}>{t.edit}</button> : null}
@@ -958,7 +1033,7 @@ export function ChatsClient() {
               }}>{icon}</button>)}</div>}
               <form className="messageComposer"  onSubmit={send}>
                 
-                <Attach key={userId+selected.chat_id} chat={selected.chat_id} disabled={!!editing||!!selected.request_pending||saving.current} onSend={body=>send(undefined,body)}/>
+                <Attach key={userId+selected.chat_id} chat={selected.chat_id} disabled={!!roomId||!!editing||!!selected.request_pending||saving.current} onSend={body=>send(undefined,body)}/>
                 <button type="button" className="pickEmoji" aria-label="Эмодзи" aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(!emoji)}>☺</button>
                 <textarea ref={composer} value={draft} onChange={(e) => {
                   const next = e.target.value;

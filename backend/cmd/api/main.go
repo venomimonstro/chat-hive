@@ -111,7 +111,7 @@ func main() {
 	onboardingHTTP := onboarding.NewHTTPHandler(onboardingService, identityService, logger)
 	socialHTTP := social.NewHTTPHandler(social.NewService(social.NewPostgresStore(pool)), identityService, logger)
 	messagingStore := messaging.NewPostgresStore(pool)
-	messagingStore.SetCoreOnly(coreLaunch)
+	messagingStore.SetCoreOnly(true)
 	messagingService := messaging.NewService(messagingStore)
 	messagingHTTP := messaging.NewHTTPHandler(messagingService, identityService, logger)
 	reactionBatchHTTP := messaging.NewReactionBatchHTTPHandler(messaging.NewReactionBatchService(messagingStore), identityService, logger)
@@ -150,7 +150,7 @@ func main() {
 	runtimeCtx, cancelRuntime := context.WithCancel(context.Background())
 	defer cancelRuntime()
 	realtimeListener := realtime.NewListener(pool, realtimeHub, logger)
-	realtimeListener.SetCoreOnly(coreLaunch)
+	realtimeListener.SetCoreOnly(true)
 	go realtimeListener.Run(runtimeCtx)
 
 	app := httpserver.New(logger)
@@ -174,14 +174,31 @@ func main() {
 	app.Register(growthHTTP.Register)
 	app.Register(requestHTTP.Register)
 	app.Register(adminHTTP.Register) // Privileged operational oversight.
+	app.Register(func(m *http.ServeMux) {
+		rooms := http.NewServeMux()
+		groupsHTTP.Register(rooms)
+		if !coreLaunch {
+			groupModerationHTTP.Register(rooms)
+			invitePreviewHTTP.Register(rooms)
+		}
+		gate := func(w http.ResponseWriter, r *http.Request) {
+			var enabled bool
+			if pool.QueryRow(r.Context(), "SELECT enabled FROM group_policy").Scan(&enabled) != nil || !enabled {
+				http.NotFound(w, r)
+				return
+			}
+			rooms.ServeHTTP(w, r)
+		}
+		m.HandleFunc("/api/v1/groups", gate)
+		m.HandleFunc("/api/v1/groups/", gate)
+		adminHTTP.RegisterGroupPolicy(m, pool)
+	})
 	app.Register(realtimeHTTP.Register)
 	if !coreLaunch {
 		// Future capabilities are not merely hidden by CSS; their HTTP
 		// handlers are not registered at all in core mode.
 		app.Register(reactionBatchHTTP.Register)
-		app.Register(groupsHTTP.Register)
-		app.Register(groupModerationHTTP.Register)
-		app.Register(invitePreviewHTTP.Register)
+
 		app.Register(postsHTTP.Register)
 		app.Register(feedHTTP.Register)
 		app.Register(searchHTTP.Register)

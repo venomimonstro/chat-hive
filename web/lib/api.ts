@@ -169,8 +169,8 @@ export async function request(path: string, init: RequestInit = {}, retry = true
   return response;
 }
 
-export async function startEmailLogin(email: string) {
-  const response = await request('/api/v1/auth/email/start', { method: 'POST', body: JSON.stringify({ email }) }, false);
+export async function startEmailLogin(email: string, method='') {
+  const response = await request('/api/v1/auth/email/start', { method: 'POST', body: JSON.stringify({ email,method }) }, false);
   if (!response.ok) throw new Error(await parseError(response));
 }
 

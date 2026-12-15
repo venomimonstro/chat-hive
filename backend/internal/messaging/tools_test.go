@@ -84,6 +84,18 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	exec("INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2)", chat, me)
 	search("0", 25)
 	search("2", 1)
+	var marked string
+	if err := db.QueryRow(ctx, "SELECT id::text FROM messages WHERE chat_id=$1 LIMIT 1", chat).Scan(&marked); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"folder", "pin", "save", "react"} {
+		body := `{"chat":"` + chat + `","message":"` + marked + `","action":"` + action + `","value":"👍"}`
+		call(b, "POST", "me/marks", body, 404)
+		res := call(a, "POST", "me/marks", body, 200)
+		if !strings.Contains(res, "👍") {
+			t.Fatal("marks missing")
+		}
+	}
 	exec("INSERT INTO direct_chat_pairs(chat_id,user_low,user_high) VALUES($1,least($2::uuid,$3::uuid),greatest($2::uuid,$3::uuid))", chat, me, other)
 	path := "chats/" + chat + "/files"
 	call(b, "POST", path, "sample", 404)

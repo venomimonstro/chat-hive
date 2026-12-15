@@ -92,7 +92,7 @@ def install():
     for _ in range(60):
         if all(run("curl", "-fs", "--max-time", "5", "--resolve", host + ":443:127.0.0.1",
                    "-o", "/dev/null", base + path, check=False) == 0
-               for path in ("/health/ready", "/login", "/admin")):
+               for path in ("/health/ready", "/api/v1/me/group-policy", "/login", "/admin", "/admin/integrations")):
             break
         time.sleep(3)
     else:

@@ -48,8 +48,8 @@ export function HistorySearch({id,close,reply,en,scope}:{scope:string;id:string;
     </form>
     <div className="filterTools">{[['Ссылки','http'],['Фото','Фото ·'],['Документы','Документ ·'],['Аудио','Голосовое ·']].map(([label,word])=><button key={word} disabled={busy} onClick={()=>{set(word);show([]);next(false);void find(0,word)}}>{label}</button>)}</div>
     <div role="status">{busy?'…':note}</div>
-    {items.map(m=><article key={m.id}><small>{new Date(m.created_at).toLocaleString()}</small><p><Content scope={scope} chat={id} text={m.body}/></p>
-      <button onClick={()=>{close();reply(m);}}>{en?'Reply':'Ответить'}</button></article>)}
+    <div className={query==='Фото ·'?'photoGrid':''}>{items.map(m=><article key={m.id}><small>{new Date(m.created_at).toLocaleString()}</small><p><Content scope={scope} chat={id} text={m.body}/></p>
+      <button onClick={()=>{close();reply(m);}}>{en?'Reply':'Ответить'}</button></article>)}</div>
     {more&&<button disabled={busy} onClick={()=>find(items.at(-1)?.sequence)}>{en?'More':'Ещё результаты'}</button>}
   </section>;
 }

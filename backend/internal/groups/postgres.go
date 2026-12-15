@@ -51,7 +51,7 @@ func (s *PostgresStore) Get(ctx context.Context, userID, chatID string) (Group, 
 
 func (s *PostgresStore) ListMembers(ctx context.Context, userID, chatID string, limit int) ([]Member, error) {
 	var allowed bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL)`, chatID, userID).Scan(&allowed); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group'))`, chatID, userID).Scan(&allowed); err != nil {
 		return nil, err
 	}
 	if !allowed {
@@ -80,7 +80,7 @@ func (s *PostgresStore) SetMemberRole(ctx context.Context, actorID, chatID, targ
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var actorRole, targetRole, targetID string
-	if err := tx.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL FOR UPDATE`, chatID, actorID).Scan(&actorRole); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group') FOR UPDATE`, chatID, actorID).Scan(&actorRole); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrForbidden
 		}
@@ -112,7 +112,7 @@ func (s *PostgresStore) TransferOwnership(ctx context.Context, actorID, chatID, 
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var actorRole string
-	if err := tx.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL FOR UPDATE`, chatID, actorID).Scan(&actorRole); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group') FOR UPDATE`, chatID, actorID).Scan(&actorRole); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrForbidden
 		}
@@ -152,7 +152,7 @@ func (s *PostgresStore) RemoveMember(ctx context.Context, actorID, chatID, targe
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var actorRole, targetRole, targetID string
-	if err := tx.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL FOR UPDATE`, chatID, actorID).Scan(&actorRole); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group') FOR UPDATE`, chatID, actorID).Scan(&actorRole); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrForbidden
 		}
@@ -178,7 +178,7 @@ func (s *PostgresStore) RemoveMember(ctx context.Context, actorID, chatID, targe
 
 func (s *PostgresStore) Leave(ctx context.Context, userID, chatID string) error {
 	var role string
-	if err := s.pool.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL`, chatID, userID).Scan(&role); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group')`, chatID, userID).Scan(&role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -187,7 +187,7 @@ func (s *PostgresStore) Leave(ctx context.Context, userID, chatID string) error 
 	if role == "owner" {
 		return ErrForbidden
 	}
-	res, err := s.pool.Exec(ctx, `UPDATE chat_members SET left_at=now() WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL`, chatID, userID)
+	res, err := s.pool.Exec(ctx, `UPDATE chat_members SET left_at=now() WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND role<>'owner' AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group')`, chatID, userID)
 	if err != nil {
 		return err
 	}
@@ -199,7 +199,7 @@ func (s *PostgresStore) Leave(ctx context.Context, userID, chatID string) error 
 
 func (s *PostgresStore) CreateInvite(ctx context.Context, actorID, chatID string, tokenHash []byte, expiresAt *time.Time, maxUses *int) error {
 	var role string
-	if err := s.pool.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL`, chatID, actorID).Scan(&role); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group')`, chatID, actorID).Scan(&role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrForbidden
 		}
@@ -241,7 +241,17 @@ func (s *PostgresStore) JoinByInvite(ctx context.Context, userID string, tokenHa
 	if kind != "group" {
 		return Group{}, ErrInviteInvalid
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO chat_members(chat_id,user_id,role,left_at) VALUES($1::uuid,$2::uuid,'member',NULL) ON CONFLICT(chat_id,user_id) DO UPDATE SET left_at=NULL,role='member'`, chatID, userID); err != nil {
+	var joined bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM chat_members WHERE chat_id=$1 AND user_id=$2 AND left_at IS NULL)", chatID, userID).Scan(&joined); err != nil {
+		return Group{}, err
+	}
+	if joined {
+		if err := tx.Rollback(ctx); err != nil {
+			return Group{}, err
+		}
+		return s.Get(ctx, userID, chatID)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_members(chat_id,user_id,role,left_at) VALUES($1::uuid,$2::uuid,'member',NULL) ON CONFLICT(chat_id,user_id) DO UPDATE SET left_at=NULL,joined_at=now(),role='member' WHERE chat_members.left_at IS NOT NULL`, chatID, userID); err != nil {
 		return Group{}, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE group_invites SET uses_count=uses_count+1 WHERE token_hash=$1`, tokenHash); err != nil {
@@ -265,7 +275,7 @@ func (s *PostgresStore) JoinByInvite(ctx context.Context, userID string, tokenHa
 
 func (s *PostgresStore) RevokeInvite(ctx context.Context, actorID, chatID string, tokenHash []byte) error {
 	var role string
-	if err := s.pool.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL`, chatID, actorID).Scan(&role); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL AND EXISTS(SELECT FROM chats WHERE id=$1 AND kind='group')`, chatID, actorID).Scan(&role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrForbidden
 		}

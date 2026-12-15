@@ -52,14 +52,19 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 
 func (h *HTTPHandler) startEmail(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Email string `json:"email"`
+		Email  string `json:"email"`
+		Method string `json:"method"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
 
-	err := h.service.StartEmailLogin(r.Context(), body.Email, h.clientIP(r))
+	if body.Method != "" && body.Method != "link" && body.Method != "code" {
+		w.WriteHeader(400)
+		return
+	}
+	err := h.service.startEmail(r.Context(), body.Email, h.clientIP(r), body.Method)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusAccepted)

@@ -13,6 +13,7 @@ import (
 // Resolve only exact user input. Neither queries nor phone numbers belong in URLs.
 func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 	h.registerFiles(m, s)
+	h.registerMarks(m, s)
 	h.registerMail(m, s)
 	privacy := func(w http.ResponseWriter, r *http.Request) {
 		a, ok := h.guard.Required(w, r)
@@ -91,7 +92,7 @@ func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 		defer cancel()
 		rows, err := s.pool.Query(ctx, `SELECT m.id::text,m.chat_id::text,COALESCE(m.sender_id::text,''),m.client_message_id::text,m.sequence,m.type,m.body,m.reply_to_id::text,m.created_at,m.edited_at,m.deleted_at
  FROM messages m JOIN chat_members cm ON cm.chat_id=m.chat_id JOIN chats c ON c.id=m.chat_id
- WHERE cm.user_id=$1 AND cm.left_at IS NULL AND m.chat_id=$2 AND c.kind='direct'
+ WHERE cm.user_id=$1 AND cm.left_at IS NULL AND m.chat_id=$2 AND (c.kind='direct' OR (SELECT enabled FROM group_policy))
  AND m.deleted_at IS NULL AND ($3::bigint=0 OR m.sequence<$3)
  AND strpos(translate(lower(m.body),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ','абвгдеёжзийклмнопрстуфхцчшщъыьэюя'),$4)>0 ORDER BY m.sequence DESC LIMIT 25`, a.UserID, id, body.Before, strings.ToLower(strings.TrimSpace(body.Query)))
 		if err != nil {
