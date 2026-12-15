@@ -172,3 +172,30 @@
 }
 .messageMeta .receipt[data-state="delivered"]{color:#667c86}
 .messageMeta .receipt[data-state="read"]{color:#0875c5}
+
+/* Keep the jump button attached to the timeline even with a tall composer. */
+.latestAnchor{position:relative;flex:0 0 0;min-height:0}
+.latestAnchor .toLatest{bottom:12px;right:12px;width:44px;height:44px}
+.coreShell .messenger .messageComposer{grid-template-columns:44px 44px minmax(0,1fr) 44px;gap:2px;align-items:end}
+.coreShell .messenger .messageComposer .pickEmoji,
+.coreShell .messenger .messageComposer>button.sendMessageButton{align-self:end;width:44px;height:44px;margin:0 0 2px;display:grid;place-items:center;padding:0}
+.coreShell .messenger .messageComposer>div:first-child{margin-bottom:2px}
+.coreShell .messenger .messageComposer textarea{line-height:22px;max-height:min(140px,30dvh);padding:13px 14px}
+.coreShell .messenger .messageComposer>button.sendMessageButton:disabled{background:var(--color-surface);color:var(--color-muted);opacity:.8}
+.connectionStatus:empty{display:none}
+.toolSheet .historyQuery{min-width:0;flex:1}
+.filterTools{display:flex;flex-wrap:wrap;gap:4px;padding-block:4px}
+.filterTools button{margin:0;min-height:40px}
+.filterTools button[aria-pressed=true]{background:#1266b5;color:white}
+.toolSheet .listTitle strong{min-width:0;overflow-wrap:anywhere}
+@media(max-width:420px){
+ .coreShell .messenger .conversationHeader{padding:7px 4px;gap:3px}
+ .messenger .conversationHeader .uiAvatar{width:36px;height:36px;font-size:16px}
+ .coreShell .messenger .conversationHeader .conversationBack{width:44px;height:44px;place-items:center;padding:0}
+ .coreShell .messenger .messageComposer{padding-inline:4px}
+ .filterTools{display:grid;grid-template-columns:1fr 1fr}
+}
+@media(prefers-color-scheme:dark){
+ .messageMeta .receipt[data-state="read"]{color:#90deff}
+ .messageMeta .receipt[data-state="delivered"]{color:#c6d1de}
+}

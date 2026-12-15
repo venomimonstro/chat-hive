@@ -140,10 +140,21 @@ export function ChatsClient() {
     }
   }, [draft, selected?.chat_id]);
 
+  useLayoutEffect(() => {
+    const pane = messageListRef.current;
+    if (!pane || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (shouldStickToBottomRef.current && !olderScrollAnchorRef.current)
+        pane.scrollTop = pane.scrollHeight;
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [selected?.chat_id]);
+
   function chooseChat(chat: ChatSummary | null, navigating = false) {
     // React effects run after render. Update the guard synchronously so
     // responses from the previous conversation cannot mutate the new view.
-    setAway(false);find(false);pick(false);share(null);
+    openLibrary(false);setLabel("");setAway(false);find(false);pick(false);share(null);
     setMenu(false);
     draftVersion.current++;
     const oldID = selectedIdRef.current;
@@ -424,11 +435,15 @@ export function ChatsClient() {
     const onKey = (event: KeyboardEvent) => {
       const element = event.target as HTMLElement | null;
       const isTyping = element?.matches('input,textarea,[contenteditable="true"]') === true;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.code === 'KeyF' && selectedIdRef.current) {
+        event.preventDefault();
+        openLibrary(false);panel('');share(null);find(true);
+        document.querySelector<HTMLInputElement>('.historyQuery')?.select();
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         searchInputRef.current?.focus();
       } else if (event.key === 'Escape') {
-        setMenu(false);pick(false);find(false);share(null);
+        setMenu(false);pick(false);find(false);share(null);openLibrary(false);panel('');
         if (activeActions) setActiveActions('');
         if (showNewChat) setShowNewChat(false);
         if (!isTyping && selectedIdRef.current) searchInputRef.current?.blur();
@@ -875,8 +890,10 @@ export function ChatsClient() {
         const updated = await editChatMessage(editing.id, text);
         if (selectedIdRef.current === originalChat && accountRef.current === originalOwner) {
           setMessages((current) => current.map((item) => item.id === updated.id ? updated : item));
-          if (version === draftVersion.current) setDraft(draftsRef.current.get(originalChat)??'');
-          setEditing(null);
+          if (version === draftVersion.current) {
+            setDraft(draftsRef.current.get(originalChat)??'');
+            setEditing(null);
+          }
           void refreshChats();
         }
       } catch (err) {
@@ -946,13 +963,14 @@ export function ChatsClient() {
 
   function beginReply(message: LocalMessage) {
     if (message.local_status || message.deleted_at) return;
-    setEditing(null);
+    if (editing) cancelComposerContext();
     setReplyingTo(message);
     composer.current?.focus();
   }
 
   function beginEdit(message: LocalMessage) {
-    if (message.local_status || message.deleted_at || message.sender_id !== userId) return;
+    if (message.local_status || message.deleted_at || message.sender_id !== userId || message.body.startsWith('file:')) return;
+    draftVersion.current++;
     setReplyingTo(null);
     setEditing(message);
     setDraft(message.body);
@@ -964,15 +982,13 @@ export function ChatsClient() {
     try {
       const originalChat = selected?.chat_id;
       const originalOwner = accountRef.current;
+      const version = draftVersion.current;
       if (!window.confirm(en ? 'Delete this message?' : 'Удалить сообщение?')) return;
       await deleteChatMessage(message.id);
       void refreshChats();
       if (selectedIdRef.current !== originalChat || accountRef.current !== originalOwner) return;
       setMessages((current) => current.map((item) => item.id === message.id ? { ...item, body: '', deleted_at: new Date().toISOString() } : item));
-      if (editing?.id === message.id) {
-        setEditing(null);
-        setDraft('');
-      }
+      if (editing?.id === message.id && version === draftVersion.current) cancelComposerContext();
       if (replyingTo?.id === message.id) setReplyingTo(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось удалить сообщение');
@@ -982,7 +998,10 @@ export function ChatsClient() {
   function cancelComposerContext() {
     setReplyingTo(null);
     setEditing(null);
-    if (editing) setDraft(draftsRef.current.get(selectedIdRef.current) ?? '');
+    if (editing) {
+      draftVersion.current++;
+      setDraft(draftsRef.current.get(selectedIdRef.current) ?? '');
+    }
   }
 
   return (
@@ -1038,15 +1057,15 @@ export function ChatsClient() {
               <header className="conversationHeader" data-tone={(chatName(selected).codePointAt(0) ?? 0)%6}>
                 <IconButton className="conversationBack" type="button" aria-label={t.back} onClick={() => history.state?.hiveChat ? history.back() : chooseChat(null)}><ChatIcon name="back"/></IconButton>
                 <Avatar name={chatName(selected)} size="sm" />
-                <div className="conversationIdentity"><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</div>
-                <IconButton aria-label="Информация и избранное" onClick={()=>{setLabel(folders?.[current]||'');openLibrary(!library);find(false);panel('')}}>•••</IconButton>
+                <div className="conversationIdentity" title={chatName(selected)}><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</div>
+                <IconButton aria-label="Информация и избранное" onClick={()=>{setLabel(folders?.[current]||'');openLibrary(!library);find(false);panel('')}}><svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">{[4,11,18].map(y=><circle key={y} cx="11" cy={y} r="2"/>)}</svg></IconButton>
                 <IconButton aria-label={en?'Search chat' :'Поиск по чату'} onClick={()=>{openLibrary(false);panel('');find(!finding)}}><ChatIcon name="search"/></IconButton>
                 <span className="connectionStatus"  title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
               </header>
               {error ? <div className="conversationError" role="alert">{error}</div> : null}
               {marks.pin&&<button className="pinnedText" onClick={()=>openLibrary(true)}>📌 {marks.pin.body.slice(0,90)}</button>}
               {library&&<section className="toolSheet roomPanel">
-              <div className="listTitle"><strong>Настройки чата</strong><button onClick={()=>openLibrary(false)}>Закрыть</button></div>
+              <div className="listTitle"><strong>{chatName(selected)}</strong><button onClick={()=>openLibrary(false)}>Закрыть</button></div>
               {roomId&&groups&&<button onClick={()=>{openLibrary(false);panel('members')}}>Участники и приглашения</button>}
               <button className="togglePin" onClick={()=>mark('chat-pin','',pinned.has(current)?'no':'yes')}>{pinned.has(current)?'Открепить чат':'Закрепить чат'}</button>
               <div className="folderChoices">{Array.from(new Set(['Работа','Семья',...Object.values(folders||{})])).map(name=><button key={name} aria-pressed={folders?.[current]===name} onClick={()=>mark('folder','',name)}>{name}</button>)}</div>
@@ -1062,10 +1081,14 @@ export function ChatsClient() {
               {finding&&<HistorySearch scope={scope} key={selected.chat_id} id={selected.chat_id} en={en} close={()=>find(false)} reply={beginReply}/>}
               {forward&&<section className="toolSheet"><div className="listTitle"><strong>{en?'Forward as draft':'Переслать как черновик'}</strong><button onClick={()=>share(null)} aria-label="Закрыть"><ChatIcon name="close"/></button></div>
                 <p>{forward.body.slice(0,120)}</p>
-                {chats.filter(c=>c.kind==='direct'&&c.chat_id!==selected.chat_id&&!c.request_pending).map(c=><button className="recipient" key={c.chat_id} onClick={()=>{
-                  const old=draftsRef.current.get(c.chat_id);
+                {chats.filter(c=>c.kind==='direct'&&c.chat_id!==selected.chat_id&&!c.request_pending).map(c=><button className="recipient" key={c.chat_id} onClick={async()=>{
+                  const origin=selectedIdRef.current;
+                  const saved=await readPrivate(scope,'draft.'+c.chat_id);
+                  if(origin!==selectedIdRef.current||accountRef.current!==userId)return;
+                  const old=draftsRef.current.get(c.chat_id)??saved;
                   if(old&&!window.confirm(en?'Replace the existing draft?':'Заменить существующий черновик?'))return;
                   draftsRef.current.set(c.chat_id,forward.body);
+                  void savePrivate(scope,"draft."+c.chat_id,forward.body);
                   chooseChat(c);
                   composer.current?.focus();
                 }}>{chatName(c)} · @{c.peer_username}</button>)}
@@ -1131,7 +1154,7 @@ export function ChatsClient() {
                               <button onClick={()=>{void mark('pin',message.id);setActiveActions('')}}>{marks.pin?.id===message.id?'Открепить':'Закрепить для меня'}</button>
                               <button type="button" onClick={() => { beginReply(message); setActiveActions(''); }}>{t.reply}</button>
                               <button type="button" disabled={message.body.startsWith("file:")} onClick={()=>{share(message);setActiveActions('');}}>{en?'Forward':'Переслать'}</button>
-                              {mine ? <button type="button" onClick={() => { beginEdit(message); setActiveActions(''); }}>{t.edit}</button> : null}
+                              {mine && !message.body.startsWith("file:") ? <button type="button" onClick={() => { beginEdit(message); setActiveActions(''); }}>{t.edit}</button> : null}
                               {mine ? <button type="button" className="danger" onClick={() => { void removeMessage(message); setActiveActions(''); }}>{t.delete}</button> : null}
                             </div> : null}
                           </div>
@@ -1141,7 +1164,7 @@ export function ChatsClient() {
                   );
                 })}
               </div>
-              {away && <button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/>{selected.unread_count>0&&<b className="latestCount">{selected.unread_count}</b>}</button>}
+              {away && <div className="latestAnchor"><button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/>{selected.unread_count>0&&<b className="latestCount">{selected.unread_count}</b>}</button></div>}
               {selected.request_pending && selected.last_message && !editing && <div className="pendingNotice">{en?'Waiting for your invitation to be accepted':'Запрос отправлен. Дождитесь ответа собеседника.'}</div>}
               {(replyingTo || editing) ? (
                 <div className="composerContext">

@@ -42,12 +42,12 @@ export function HistorySearch({id,close,reply,en,scope}:{scope:string;id:string;
   }
   return <section className="toolSheet">
     <form className="hiveBar" onSubmit={e=>{e.preventDefault();void find();}}>
-      <input className="hiveSearch" autoFocus maxLength={120} value={query} placeholder={en?'Search this chat':'Поиск по переписке'} onChange={e=>{version.current++;set(e.target.value);show([]);next(false);status('');wait(false);}}/>
-      <button disabled={busy||query.trim().length<2} aria-label="Найти"><ChatIcon name="search"/></button>
+      <input type="search" aria-label={en?"Search this chat":"Поиск по переписке"} className="hiveSearch historyQuery" autoFocus maxLength={120} value={query} placeholder={en?'Search this chat':'Поиск по переписке'} onChange={e=>{version.current++;set(e.target.value);show([]);next(false);status('');wait(false);}}/>
+      <button disabled={busy||query.trim().length<2} aria-label={en?'Search':'Найти'}><ChatIcon name="search"/></button>
       <button type="button" onClick={close} aria-label="Закрыть"><ChatIcon name="close"/></button>
     </form>
-    <div className="filterTools">{[['Ссылки','http'],['Фото','Фото ·'],['Документы','Документ ·'],['Аудио','Голосовое ·']].map(([label,word])=><button key={word} disabled={busy} onClick={()=>{set(word);show([]);next(false);void find(0,word)}}>{label}</button>)}</div>
-    <div role="status">{busy?'…':note}</div>
+    <div className="filterTools">{[['Ссылки','http'],['Фото','Фото ·'],['Документы','Документ ·'],['Аудио','Голосовое ·']].map(([label,word])=><button key={word} aria-pressed={query===word} disabled={busy} onClick={()=>{set(word);show([]);next(false);void find(0,word)}}>{label}</button>)}</div>
+    <div role="status">{busy?(en?'Searching…':'Идёт поиск…'):query.trim().length===1?(en?'Enter at least 2 characters':'Введите минимум 2 символа'):note}</div>
     <div className={query==='Фото ·'?'photoGrid':''}>{items.map(m=><article key={m.id}><small>{new Date(m.created_at).toLocaleString()}</small><p><Content scope={scope} chat={id} text={m.body}/></p>
       <button onClick={()=>{close();reply(m);}}>{en?'Reply':'Ответить'}</button></article>)}</div>
     {more&&<button disabled={busy} onClick={()=>find(items.at(-1)?.sequence)}>{en?'More':'Ещё результаты'}</button>}
