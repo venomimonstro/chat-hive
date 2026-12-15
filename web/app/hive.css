@@ -136,3 +136,11 @@
 .messenger .newChatForm{flex-wrap:wrap}
 .inviteCount{display:inline-block;background:#1675d1;color:white;border-radius:16px;min-width:20px;padding:2px 5px;margin-left:4px;font-size:12px;text-align:center}
 .listTitle>button{border:none;background:transparent;font-weight:600;color:var(--blue);cursor:pointer;padding:6px}
+
+.messageComposer .pickEmoji,.messageComposer .attachFile{
+ display:grid;place-items:center;align-self:center;border:none;border-radius:50%;
+ background:transparent;margin:0;width:100%;height:44px;padding:0;
+}
+.messageComposer .pickEmoji[aria-expanded=true],.messageComposer .pickEmoji:hover,.messageComposer .attachFile:hover{
+ background:var(--color-accent-soft);
+}

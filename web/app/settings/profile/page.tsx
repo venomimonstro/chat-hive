@@ -11,6 +11,7 @@ export default function EditProfilePage() {
   const {t}=useLanguage();
   const [username,setUsername]=useState('');
   const [displayName,setDisplayName]=useState('');
+  const [interests,setInterests]=useState<string[]>([]);
   const [bio,setBio]=useState('');
   const [loading,setLoading]=useState(true);
   const [loadFailed,setLoadFailed]=useState(false);
@@ -21,7 +22,7 @@ export default function EditProfilePage() {
     void getProfile().then(profile=>{
       if(!active)return;
       if(!profile.completed){router.replace('/onboarding');return}
-      setUsername(profile.username);setDisplayName(profile.display_name);setBio(profile.bio);
+      setUsername(profile.username);setDisplayName(profile.display_name);setBio(profile.bio ?? '');setInterests(profile.interests ?? []);
     }).catch(err=>{if(active){setError(err instanceof Error?err.message:t.accountError);setLoadFailed(true);}})
       .finally(()=>{if(active)setLoading(false)});
     return ()=>{active=false};
@@ -31,7 +32,7 @@ export default function EditProfilePage() {
     if(busy||loadFailed)return;
     setBusy(true);setError('');
     try {
-      await completeOnboarding({username:username.trim(),display_name:displayName.trim(),bio:bio.trim(),interests:[]});
+      await completeOnboarding({username:username.trim(),display_name:displayName.trim(),bio:bio.trim(),interests});
       router.replace('/me');
     } catch(err){setError(err instanceof Error?err.message:t.accountError)}
     finally {setBusy(false)}

@@ -1,4 +1,5 @@
 'use client';
+import { signalSessionBoundary } from './api';
 
 import { getAccessToken, refreshSession, setAccessToken } from './api';
 
@@ -201,6 +202,7 @@ export async function loginWithPasskey(): Promise<SessionPayload> {
   if (!finish.ok) throw new Error(await parseError(finish));
   const session = await finish.json() as SessionPayload;
   setAccessToken(session.access_token,session.user_id);
+  signalSessionBoundary();
   return session;
 }
 

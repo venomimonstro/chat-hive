@@ -18,7 +18,8 @@ function networkInfo(): NetworkInformationLike | null {
 
 export function getDataSaverPreference(): DataSaverPreference {
   if (typeof window === 'undefined') return 'auto';
-  const value = window.localStorage.getItem(STORAGE_KEY);
+  let value;
+  try { value = window.localStorage.getItem(STORAGE_KEY); } catch { return 'auto'; }
   return value === 'save' || value === 'maximum' ? value : 'auto';
 }
 
@@ -43,12 +44,14 @@ export function subscribeDataMode(listener: (mode: EffectiveDataMode) => void) {
   if (typeof window === 'undefined') return () => undefined;
   const update = () => listener(getEffectiveDataMode());
   window.addEventListener(EVENT_NAME, update);
+  window.addEventListener('storage', update);
   window.addEventListener('online', update);
   window.addEventListener('offline', update);
   const connection = networkInfo() as (NetworkInformationLike & { addEventListener?: (type: string, callback: () => void) => void; removeEventListener?: (type: string, callback: () => void) => void }) | null;
   connection?.addEventListener?.('change', update);
   return () => {
     window.removeEventListener(EVENT_NAME, update);
+    window.removeEventListener('storage', update);
     window.removeEventListener('online', update);
     window.removeEventListener('offline', update);
     connection?.removeEventListener?.('change', update);

@@ -12,7 +12,7 @@ MAIL = Path(os.environ["CHAT_DEV_LOG"])
 
 
 def signup(browser, name, method, width):
-    page = browser.new_page(viewport={"width": width, "height": 835}, locale="ru-RU")
+    page = browser.new_context(viewport={"width": width, "height": 835}, locale="ru-RU").new_page()
     page.set_default_timeout(12000)
     email = name + "@example.org"
     page.goto(BASE + "/login")
@@ -44,6 +44,32 @@ def send(page, text):
     expect(page.locator(".messageBubble p", has_text=text)).to_be_visible()
 
 
+def settings(page):
+    page.goto(BASE + "/me")
+    page.locator('a[href="/settings/profile"]').click()
+    page.locator(".profileEditForm textarea").fill("Проверка профиля")
+    page.locator(".profileEditForm button[type=submit]").click()
+    page.wait_for_url(BASE + "/me")
+    page.goto(BASE + "/settings/profile")
+    expect(page.locator(".profileEditForm textarea")).to_have_value("Проверка профиля")
+    page.goto(BASE + "/settings/language")
+    for label in ["English", "Русский"]:
+        button = page.get_by_role("button", name=label)
+        button.click()
+        expect(page.locator(".coreSaved")).to_be_visible()
+        page.reload()
+        expect(button).to_have_attribute("aria-pressed", "true")
+    page.goto(BASE + "/settings/traffic")
+    option = page.locator(".trafficOptions button").last
+    option.click()
+    page.reload()
+    expect(option).to_have_attribute("aria-pressed", "true")
+    page.locator(".trafficOptions button").first.click()
+    page.goto(BASE + "/settings/security")
+    expect(page.get_by_text("Скачать", exact=True)).to_be_visible()
+    print("PASS settings")
+
+
 def run(browser):
     suffix = secrets.token_hex(4)
     first = signup(browser, "a" + suffix, "code", 390)
@@ -64,13 +90,33 @@ def run(browser):
     first.reload()
     expect(reply).to_be_visible()
     expect(first.locator(".messageBubble p")).to_have_count(2)
+    first.context.set_offline(True)
+    try:
+        send(first, "Из очереди")
+    finally:
+        first.context.set_offline(False)
+    second.bring_to_front()
+    queued = second.locator(".messageBubble p", has_text="Из очереди")
+    expect(queued).to_be_visible(timeout=20000)
+    second.reload()
+    expect(queued).to_have_count(1)
+    print("PASS offline delivery")
+    settings(second)
+    first.bring_to_front()
     first.goto(BASE + "/settings/security")
     with first.expect_download() as export:
         first.get_by_text("Скачать", exact=True).click()
     data = json.loads(export.value.path().read_text())
-    if [m["body"] for m in data["authored_messages"]] != ["Добрый день"]:
+    if sorted(m["body"] for m in data["authored_messages"]) != ["Добрый день", "Из очереди"]:
         raise RuntimeError("Unexpected exported message set")
     print("PASS dialog and account export")
+    other_tab = first.context.new_page()
+    other_tab.goto(BASE + "/me")
+    other_tab.get_by_role("button", name="Выйти", exact=True).click()
+    other_tab.wait_for_url(BASE + "/login")
+    first.wait_for_url(BASE + "/login")
+    expect(first.locator("input[type=email]")).to_be_visible()
+    print("PASS cross-tab logout")
 
 
 if __name__ == "__main__":

@@ -54,3 +54,20 @@ test('a permanently rejected message stays paused after a reload',()=>{
  const out=merge([],[],[{...pending('m'),manual_retry:true}],uid,cid);
  assert.equal(out[0].local_status,'failed');
 });
+
+test('30 days of history survive overlapping pages, reconnects and account isolation', () => {
+  const history = Array.from({length: 300}, (_, i) => ({
+    ...msg('m'+i, i+1),
+    sender_id: i%2 ? 'bob' : uid,
+    created_at: new Date(Date.UTC(2026,0,1) + i*8640000).toISOString()
+  })).reverse();
+  for (const limit of [24,40]) {
+    let view = [];
+    for (let offset=0; offset<history.length; offset+=limit-1) {
+      const page = history.slice(offset, offset+limit);
+      view = merge(view, page, [], uid, cid, true);
+      view = merge(view, history.slice(0,limit), [pending('hidden',cid,'bob')], uid, cid, true);
+    }
+    assert.deepEqual(Array.from(view,m=>m.sequence), Array.from({length:300},(_,i)=>i+1));
+  }
+});

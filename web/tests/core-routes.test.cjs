@@ -14,13 +14,13 @@ vm.runInNewContext(source,{exports:moduleExports});
 const {corePageAllowed}=moduleExports;
 test('only first-release pages are reachable',()=>{
  for (const page of ['/','/login','/onboarding','/welcome','/me','/requests',
-                      '/settings/language','/settings/profile','/settings/security',
+                      '/settings/language','/settings/profile','/settings/traffic','/settings/security',
                       '/auth/callback','/auth/yandex-complete','/admin/security']) {
   assert.equal(corePageAllowed(page),true,page);
  }
  for (const page of ['/discover','/create','/groups/new','/channels',
                       '/communities/new','/post/123','/notifications','/search',
-                      '/settings/traffic','/u/user','/join/token','/report']) {
+                      '/u/user','/join/token','/report']) {
   assert.equal(corePageAllowed(page),false,page);
  }
 });

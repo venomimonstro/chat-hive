@@ -1,49 +1,35 @@
 'use client';
 import '../../traffic.css';
-
 import { useEffect, useState } from 'react';
 import { AppShell } from '../../../components/AppShell';
-import { DataSaverPreference, getDataSaverPreference, getEffectiveDataMode, setDataSaverPreference } from '../../../lib/dataSaver';
+import { DataSaverPreference, getDataSaverPreference, setDataSaverPreference, subscribeDataMode } from '../../../lib/dataSaver';
+import { useLanguage } from '../../../lib/language';
 
-const options: Array<{ value: DataSaverPreference; title: string; text: string }> = [
-  { value: 'auto', title: 'Автоматически', text: 'CHAT включает экономию на медленной сети или когда браузер просит экономить трафик.' },
-  { value: 'save', title: 'Экономия', text: 'Медиа загружаются только по необходимости и без агрессивной предзагрузки.' },
-  { value: 'maximum', title: 'Максимальная экономия', text: 'Изображения не скачиваются, пока вы явно не нажмёте на них.' }
-];
-
-export default function TrafficSettingsPage() {
-  const [preference, setPreference] = useState<DataSaverPreference>('auto');
-  const [effective, setEffective] = useState('normal');
-
-  useEffect(() => {
-    setPreference(getDataSaverPreference());
-    setEffective(getEffectiveDataMode());
-  }, []);
-
-  function choose(value: DataSaverPreference) {
-    setDataSaverPreference(value);
-    setPreference(value);
-    setEffective(getEffectiveDataMode());
-  }
-
-  return (
-    <AppShell active="Я">
-      <header className="screenHeader">
-        <div><span className="eyebrow">НАСТРОЙКИ</span><h1>Трафик</h1></div>
-        <a href="/me" aria-label="Назад">←</a>
-      </header>
-      <main className="trafficSettings">
-        <div className="trafficStatus"><strong>Текущий режим</strong><span>{effective === 'maximum' ? 'Максимальная экономия' : effective === 'save' ? 'Экономия' : 'Обычный'}</span></div>
-        <section className="trafficOptions" aria-label="Режим экономии трафика">
-          {options.map((option) => (
-            <button type="button" className={preference === option.value ? 'isSelected' : ''} key={option.value} onClick={() => choose(option.value)}>
-              <span className="trafficRadio" aria-hidden="true">{preference === option.value ? '●' : '○'}</span>
-              <span><strong>{option.title}</strong><small>{option.text}</small></span>
-            </button>
-          ))}
-        </section>
-        <p className="trafficHint">Текстовые сообщения и очередь отправки продолжают работать независимо от режима. Максимальная экономия влияет прежде всего на изображения и фоновые загрузки.</p>
-      </main>
-    </AppShell>
-  );
+export default function TrafficSettingsPage(){
+  const {language,t}=useLanguage();
+  const en=language==='en';
+  const [choice,choose]=useState<DataSaverPreference>('auto');
+  const [error,fail]=useState(false);
+  useEffect(()=>{
+    const sync=()=>choose(getDataSaverPreference());
+    sync();
+    return subscribeDataMode(sync);
+  },[]);
+  const options=[
+    ['auto',en?'Automatic':'Автоматически',en?'Load 40 messages or 24 on slow networks.':'По 40 сообщений, на медленной сети по 24.'],
+    ['save',en?'Save data':'Экономия',en?'Load 24 messages at a time.':'Загружать историю по 24 сообщения.'],
+    ['maximum',en?'Maximum savings':'Максимальная экономия',en?'Load 24 messages. Tap to download photos.':'По 24 сообщения. Скачивать фото только по нажатию.']
+  ] as const;
+  return <AppShell active="Я"><section className="coreSettings">
+    <a href="/me" className="coreBack">← {t.account}</a>
+    <h1>{en?'Data usage':'Экономия трафика'}</h1>
+    <p>{en?'Applies to this browser only.':'Настройка действует только в этом браузере.'}</p>
+    <div className="trafficOptions">{options.map(([value,title,detail])=>
+      <button key={value} type="button" aria-pressed={choice===value} className={choice===value?'isSelected':''}
+        onClick={()=>{try{setDataSaverPreference(value);fail(false)}catch{fail(true)}}}>
+        <span aria-hidden="true" className="trafficRadio">{choice===value?'●':'○'}</span>
+        <span><strong>{title}</strong><small>{detail}</small></span>
+      </button>)}</div>
+    {error&&<p role="alert">{en?'Browser storage unavailable':'Браузер запретил сохранение настроек'}</p>}
+  </section></AppShell>;
 }

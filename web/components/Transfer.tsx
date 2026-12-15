@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {getEffectiveDataMode} from '../lib/dataSaver';
 import {Voice} from './Voice';
 import {localPhoto} from '../lib/photoVault';
 import {request,currentAccountEpoch} from '../lib/api';
@@ -70,7 +71,7 @@ function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>v
  }catch{warn('Не удалось загрузить. Проверьте сеть и размер файла.')}finally{wait(false)}
  }
  return <div><input hidden type="file" ref={input} accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.pptx,.txt,.csv" onChange={e=>{set(e.target.files?.[0]);warn('');e.target.value=''}}/>
- <button className="attachFile" type="button" disabled={disabled} aria-label="Прикрепить файл" onClick={()=>toggle(true)}>＋</button>
+ <button className="attachFile" type="button" disabled={disabled} aria-label="Прикрепить файл" onClick={()=>toggle(true)}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 4v16M4 12h16"/></svg></button>
  {menu&&!file&&<div className="filePanel"><button type="button" onClick={()=>input.current?.click()}>Фото или документ</button>
  <Voice done={set}/><button type="button" onClick={()=>toggle(false)}>Закрыть</button></div>}
  {file&&<div className="filePanel"><strong>{voice?'Голосовое сообщение':file.name}</strong>{voice&&preview&&<audio controls src={preview}/>}<p>До 8 МБ после обработки. Скачать можно в течение 72 часов.</p>
@@ -93,7 +94,7 @@ function BoundContent({chat,text,scope=""}:{chat:string;text:string;scope?:strin
  const node=useRef<HTMLSpanElement>(null);
  useEffect(()=>{
  if(!scope||file?.[2]!=='Фото'||!node.current||!window.IntersectionObserver)return;
- const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();void open()}});
+ const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();if(getEffectiveDataMode()!=='maximum')void open()}});
  observer.observe(node.current);return()=>observer.disconnect();
  },[scope,chat,text]);
  if(!file)return <>{text.split(/(https?:\/\/[^\s<>"']+)/ig).map((part,i)=>{

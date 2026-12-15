@@ -1,4 +1,5 @@
 'use client';
+import { signalSessionBoundary } from './api';
 
 import { authenticatedRequest, setAccessToken } from './api';
 
@@ -33,4 +34,5 @@ export async function deleteAccount(confirmation: string) {
   });
   if (!response.ok) throw new Error(await message(response));
   setAccessToken(null);
+  signalSessionBoundary();
 }

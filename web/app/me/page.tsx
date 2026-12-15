@@ -8,7 +8,7 @@ import { useLanguage } from '../../lib/language';
 
 export default function AccountPage() {
   const router = useRouter();
-  const {t} = useLanguage();
+  const {t,language} = useLanguage();
   const [profile,setProfile] = useState<Profile|null>(null);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
@@ -45,6 +45,7 @@ export default function AccountPage() {
         <div className="coreSettingsList">
           <a href="/settings/profile"><span>◯</span>{t.editProfile}<b aria-hidden="true">›</b></a>
           <a href="/settings/language"><span>文</span>{t.language}<b aria-hidden="true">›</b></a>
+          <a href="/settings/traffic"><span>⇅</span>{language==='en'?'Data usage':'Экономия трафика'}<b aria-hidden="true">›</b></a>
           <a href="/settings/security"><span>◇</span>{t.security}<b aria-hidden="true">›</b></a>
           <a href="/requests"><span>✉</span>{t.messageRequests}<b aria-hidden="true">›</b></a>
         </div>

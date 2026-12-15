@@ -22,7 +22,9 @@ import type { RealtimeEvent } from '../lib/realtime';
 import { reconcileTimeline } from '../lib/messageTimeline';
 import { nextOutboxRetry, readyForOutboxRetry, RetryState } from '../lib/outboxRetry';
 import { useLanguage, type Language } from '../lib/language';
-import { currentMessagePageSize } from '../lib/networkBudget';
+import { currentMessagePageSize as networkPageSize } from '../lib/networkBudget';
+import { getEffectiveDataMode } from '../lib/dataSaver';
+function currentMessagePageSize(){return getEffectiveDataMode()==='normal'?networkPageSize():24}
 import { scopedChatMessages, canCacheChatMessages } from '../lib/chatIsolation';
 
 type LocalMessage = ChatMessage & { local_status?: 'sending' | 'failed' };
@@ -93,6 +95,7 @@ export function ChatsClient() {
   const [networkOnline, setNetworkOnline] = useState(true);
   const [showOfflineWarning, setShowOfflineWarning] = useState(false);
   const [activeActions, setActiveActions] = useState('');
+  const [listFailed,setListFailed]=useState(false);
   const [draft, setDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<LocalMessage | null>(null);
   const [editing, setEditing] = useState<LocalMessage | null>(null);
@@ -178,6 +181,7 @@ export function ChatsClient() {
         const items = await listChats();
         if (accountRef.current !== owner) return;
         lastFetchErrorRef.current = '';
+        setListFailed(false);
         if (items.length < 50) setMoreChats(false);
         setChats(old => {
           const fresh = new Set(items.map(c=>c.chat_id));
@@ -314,7 +318,7 @@ export function ChatsClient() {
           if (match) setSelected(match);
         }
       })
-      .catch(() => { if (mounted) setError('Не удалось загрузить чаты. Проверьте соединение и повторите попытку.'); })
+      .catch(() => { if (mounted) setListFailed(true); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, []);
@@ -897,13 +901,13 @@ export function ChatsClient() {
             <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
           <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
-          <div className="listTitle"><h1>{t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>Найти</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
+          <div className="listTitle"><h1>{t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
           {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
           <nav className="folders">{[...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['all',en?'All':'Все'],['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
               <input autoFocus value={newUsername} disabled={creatingChat} onChange={(e) => {resolveContact(undefined);setNewUsername(e.target.value)}} placeholder="@ник или +7 9XX XXX-XX-XX" maxLength={80} aria-label={t.username} />
-              <Button type="submit" disabled={creatingChat || newUsername.trim().length<3}>{creatingChat?t.loading:resolved?.query===newUsername.trim()&&resolved?.owner===userId?'Написать':'Найти'}</Button>
+              <Button type="submit" disabled={creatingChat || newUsername.trim().length<3}>{creatingChat?t.loading:resolved?.query===newUsername.trim()&&resolved?.owner===userId?(en?'Message':'Написать'):(en?'Find':'Найти')}</Button>
               {resolved?.query===newUsername.trim()&&resolved?.owner===userId&&<strong className="matchName">{resolved.name} · @{resolved.username}</strong>}
             </form>
           ) : null}
@@ -917,7 +921,7 @@ export function ChatsClient() {
                 <div><Skeleton width="75%" height={12}/><Skeleton width="55%" height={10}/></div>
               </div>)}
             </div> : null}
-            {!loading && filteredChats.length === 0 ? <div className="chatListState"><ChatIcon name="chat"/><strong>{search ? (en?'No matches':'Ничего не найдено') : t.emptyChats}</strong><Button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search);}}>{t.newChat}</Button></div> : null}
+            {!loading && listFailed ? <div className="chatListState" role="alert"><strong>{en?'Could not load chats':'Не удалось загрузить чаты'}</strong><Button onClick={()=>window.location.reload()}>{en?'Try again':'Повторить'}</Button></div> : !loading && filteredChats.length === 0 ? <div className="chatListState"><ChatIcon name="chat"/><strong>{search ? (en?'No matches':'Ничего не найдено') : t.emptyChats}</strong><Button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search);}}>{t.newChat}</Button></div> : null}
             {filteredChats.map((chat) => (
               <button className={`chatRow chatRowButton ${selected?.chat_id === chat.chat_id ? 'isSelected' : ''}`} data-tone={(chatName(chat).codePointAt(0) ?? 0)%6} key={chat.chat_id} onClick={() => chooseChat(chat)}>
                 <Avatar name={chatName(chat)} />
@@ -1057,7 +1061,7 @@ export function ChatsClient() {
               <form className="messageComposer"  onSubmit={send}>
                 
                 <Attach key={userId+selected.chat_id} chat={selected.chat_id} disabled={!!roomId||!!editing||!!selected.request_pending||saving.current} onSend={body=>send(undefined,body)}/>
-                <button type="button" className="pickEmoji" aria-label="Эмодзи" aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(!emoji)}>☺</button>
+                <button type="button" className="pickEmoji" aria-label={en?'Emoji':'Эмодзи'} aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(!emoji)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M8 14q4 5 8 0"/></svg></button>
                 <textarea ref={composer} value={draft} onChange={(e) => {
                   const next = e.target.value;
                   draftVersion.current++;

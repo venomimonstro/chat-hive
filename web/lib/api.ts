@@ -123,6 +123,43 @@ export function getAccessToken() {
 
 let activeUser = '';
 let accountEpoch = 0;
+// A change of browser account invalidates other tabs. Only send a signal,
+// never the account identifier, token or message data. Refreshes stay silent.
+const sessionSignal = 'hive:session-boundary';
+export function signalSessionBoundary() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(sessionSignal, crypto.randomUUID());
+  } catch {
+    try {
+      const channel = new BroadcastChannel(sessionSignal);
+      channel.postMessage('reset');
+      channel.close();
+    } catch {}
+  }
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  const reset = () => {
+    if (!memoryAccessToken && !pendingRefresh) return;
+    document.documentElement.style.visibility = 'hidden';
+    setAccessToken(null);
+    window.location.replace('/login');
+  };
+  window.addEventListener('storage', event => {
+    if (event.key === sessionSignal && event.newValue) reset();
+  });
+  try {
+    const channel = new BroadcastChannel(sessionSignal);
+    channel.onmessage = event => { if (event.data === 'reset') reset(); };
+  } catch {}
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      document.documentElement.style.visibility = 'hidden';
+      window.location.reload();
+    }
+  });
+}
+
 export function currentAccountEpoch() { return accountEpoch; }
 export function setAccessToken(token: string | null, user='') {
   const nextUser = token ? user : '';
@@ -211,6 +248,7 @@ export async function completeEmailLogin(token: string): Promise<SessionPayload>
   if (!response.ok) throw new Error(await parseError(response));
   const payload = await response.json() as SessionPayload;
   setAccessToken(payload.access_token,payload.user_id);
+  signalSessionBoundary();
   return payload;
 }
 
@@ -297,7 +335,7 @@ export async function listSessions(): Promise<{ items: DeviceSession[]; current_
 export async function revokeSession(sessionId: string, isCurrent = false) {
   const response = await request(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
   if (!response.ok && response.status !== 404) throw new Error(await parseError(response));
-  if (isCurrent) setAccessToken(null);
+  if (isCurrent) { setAccessToken(null); signalSessionBoundary(); }
 }
 
 export async function listInterests(): Promise<Interest[]> {
@@ -470,6 +508,7 @@ export async function confirmCall(challenge: string, code: string) {
   if (!res.ok) throw new Error(await parseError(res));
   const session=await res.json();
   setAccessToken(session.access_token,session.user_id);
+  signalSessionBoundary();
 }
 
 export async function chatTool<T>(path:string, body?:object, method=body?'POST':'GET'):Promise<T>{
