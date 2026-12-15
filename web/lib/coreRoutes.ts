@@ -4,6 +4,7 @@ const pages = new Set([
  '/settings/profile', '/settings/traffic', '/settings/security', '/settings/language'
 ]);
 export function corePageAllowed(path: string): boolean {
+ if (path==='/offline.html' || path==='/offline.js')return true;
  if (pages.has(path)) return true;
  if (path.startsWith('/auth/')) return true;
  if (path === '/hive-lines.svg' || path === '/admin' || path.startsWith('/admin/')) return true; // Admin has independent passkey gate.

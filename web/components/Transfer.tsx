@@ -81,11 +81,11 @@ function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>v
  <p role="status">{busy?'Загрузка '+progress+'%':error}</p></div>}</div>
 }
 
-export function Content(props:{chat:string;text:string;scope?:string}){
+export function Content(props:{chat:string;text:string;scope?:string;created?:string}){
  const epoch=useAccountEpoch();
  return <BoundContent key={epoch+':'+JSON.stringify([props.scope,props.chat,props.text])} {...props}/>;
 }
-function BoundContent({chat,text,scope=""}:{chat:string;text:string;scope?:string}){
+function BoundContent({chat,text,scope="",created}:{chat:string;text:string;scope?:string;created?:string}){
  const [url,set]=useState(''),[note,status]=useState('');
  const file=/^file:([a-f0-9-]{36})\n(Фото|Документ|Голосовое) · ([^\n]+)$/.exec(text);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url]);
@@ -119,7 +119,9 @@ function BoundContent({chat,text,scope=""}:{chat:string;text:string;scope?:strin
  set(URL.createObjectURL(audio?blob.slice(0,blob.size,file![3].endsWith('.m4a')?'audio/mp4':file![3].endsWith('.ogg')?'audio/ogg':'audio/webm'):blob));status('');
  }catch{status('Файл недоступен или срок хранения истёк')}
  }
+ const expiry=created?Date.parse(created)+72*3600000:0;
+ const downloadLabel=!expiry?'Получить файл':expiry<Date.now()?'Проверить доступность':'Скачать · до '+new Date(expiry).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
  const name=file[3].replace(/[^\p{L}\p{N}_. -]/gu,'_');
  return <span ref={node} className="downloadFile" onClick={e=>e.stopPropagation()}>{file[2]} · {name}
- {url?<>{file[2]==='Голосовое'&&<audio controls src={url}/>}{file[2]==='Фото'&&<img src={url} alt={name}/>}<a href={url} download={/\.(png|jpe?g|webp|pdf|docx|xlsx|pptx|txt|csv|ogg|webm|m4a)$/i.test(name)?name:name+'.bin'}>Сохранить на устройство</a></>:<button type="button" onClick={open} disabled={note==='Загрузка…'}>Получить файл · 72 ч</button>}{note}</span>
+ {url?<>{file[2]==='Голосовое'&&<audio controls src={url}/>}{file[2]==='Фото'&&<img src={url} alt={name}/>}<a href={url} download={/\.(png|jpe?g|webp|pdf|docx|xlsx|pptx|txt|csv|ogg|webm|m4a)$/i.test(name)?name:name+'.bin'}>Сохранить на устройство</a></>:<button type="button" onClick={open} disabled={note==='Загрузка…'}>{downloadLabel}</button>}{note}</span>
 }

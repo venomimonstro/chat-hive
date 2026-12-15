@@ -165,7 +165,7 @@ export function setAccessToken(token: string | null, user='') {
   const nextUser = token ? user : '';
   if (activeUser !== nextUser || (!token && memoryAccessToken)) accountEpoch++;
   activeUser = nextUser;
-  if(!token){try{sessionStorage.removeItem("hive.photo.key");indexedDB.deleteDatabase("hive.photos")}catch{}}
+  if(!token){try{for(const k of Object.keys(sessionStorage))if(k.startsWith('hive.vault.'))sessionStorage.removeItem(k);sessionStorage.removeItem("hive.photo.key");indexedDB.deleteDatabase("hive.photos")}catch{}}
   const changed = memoryAccessToken !== token;
   credentialGeneration += 1;
   memoryAccessToken = token;

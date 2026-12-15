@@ -24,7 +24,7 @@ function worker() {
 
 test('private pages never enter the service-worker response cache', () => {
   const { handlers } = worker();
-  for (const path of ['/', '/me', '/notifications', '/?chat=private-id', '/login', '/api/v1/chats']) {
+  for (const path of ['/me', '/notifications', '/login', '/api/v1/chats']) {
     let intercepted = false;
     handlers.get('fetch')({
       request: { method: 'GET', mode: 'navigate', url: 'https://chat.example' + path },
@@ -56,4 +56,16 @@ test('push displays a constant notice without reading private payload',async()=>
  context.self.registration={showNotification(title,options){shown=options.body;return Promise.resolve()}};
  handlers.get('push')({get data(){throw Error('private')},waitUntil(){}});
  assert.equal(shown,'Новое сообщение');
+});
+
+test('chat navigation falls back only to a static offline shell',async()=>{
+ const {handlers,context}=worker();
+ let response;
+ context.Response=Response;
+ context.fetch=async()=>{throw Error('offline')};
+ context.caches.open=async()=>({match:async path=>{assert.equal(path,'/offline.html');return new Response('shell')}});
+ handlers.get('fetch')({request:{method:'GET',mode:'navigate',url:'https://chat.example/?chat=private-id'},respondWith(p){response=p}});
+ const res=await response;
+ assert.equal(res.headers.get('Cache-Control'),'no-store');
+ assert.equal(await res.text(),'shell');
 });

@@ -11,7 +11,7 @@ export type OutboxItem = {
 };
 
 const DB_NAME = 'chat-client';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE = 'outbox_scoped';
 const MAX_ITEMS = 500;
 
@@ -25,6 +25,7 @@ function openDB(): Promise<IDBDatabase> {
     const request = window.indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
+      if (!db.objectStoreNames.contains("keys")) db.createObjectStore("keys");
       if (!db.objectStoreNames.contains(STORE)) {
         const store = db.createObjectStore(STORE, { keyPath: 'client_message_id' });
         store.createIndex('by_user', 'user_id');
@@ -61,8 +62,36 @@ function requireUser(userId: string) {
   if (!userId || !userId.trim()) throw new Error('Account required for offline messages');
 }
 
+// Non-extractable device keys survive reloads and are shared across tabs.
+// Resolve creation races in a single IndexedDB transaction.
+async function deviceKey(owner:string){
+ const candidate=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const db=await openDB();
+ try{
+   return await new Promise<CryptoKey>((resolve,reject)=>{
+    const tx=db.transaction('keys','readwrite'),keys=tx.objectStore('keys');
+    const req=keys.get(owner);
+    req.onsuccess=()=>{if(!req.result)keys.add(candidate,owner)};
+    tx.oncomplete=()=>resolve(req.result||candidate);
+    tx.onabort=()=>reject(tx.error);
+   });
+ }finally{db.close()}
+}
+function aad(item:OutboxItem){
+ return new TextEncoder().encode(JSON.stringify([item.user_id,item.chat_id,item.client_message_id,item.reply_to_id]));
+}
+type Stored=OutboxItem & {cipher?:ArrayBuffer;iv?:Uint8Array<ArrayBuffer>};
+async function decode(item:Stored,key:CryptoKey):Promise<OutboxItem>{
+ if(!item.cipher||!item.iv)return item;
+ const {cipher,iv,...rest}=item;
+ const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(item)},key,cipher);
+ return {...rest,body:new TextDecoder().decode(bytes)};
+}
+
 export async function enqueueOutbox(item: OutboxItem) {
   requireUser(item.user_id);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(item)},await deviceKey(item.user_id),new TextEncoder().encode(item.body));
   await transaction<void>('readwrite', (store, done, fail) => {
     // Capacity is checked in the SAME write transaction as the insert so
     // concurrent tabs cannot discard older messages or exceed the limit.
@@ -81,7 +110,7 @@ export async function enqueueOutbox(item: OutboxItem) {
           fail(new Error('Очередь сообщений заполнена. Подключитесь к интернету и отправьте сохранённые сообщения.'));
           return;
         }
-        const write = store.put(item);
+        const write = store.put({...item,body:'',cipher,iv});
         write.onsuccess = () => done();
         write.onerror = () => fail(write.error);
       };
@@ -111,9 +140,15 @@ export async function listOutbox(userId: string, chatId?: string): Promise<Outbo
     request.onsuccess = () => done((request.result ?? []) as OutboxItem[]);
     request.onerror = () => fail(request.error);
   });
-  return items
+  if (!items.length)return [];
+  const key=await deviceKey(userId);
+  const sorted=items
     .filter((item) => item.user_id === userId && (!chatId || item.chat_id === chatId))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // A damaged record must not stall other conversations.
+  const decoded=await Promise.allSettled(sorted.map(item=>decode(item,key)));
+  return decoded.flatMap((entry,i)=>entry.status==='fulfilled'?[entry.value]:
+    [{...sorted[i],body:'Не удалось восстановить сообщение',manual_retry:true}]);
 }
 
 export async function findOutbox(userId: string, clientMessageId: string): Promise<OutboxItem | null> {
@@ -123,7 +158,7 @@ export async function findOutbox(userId: string, clientMessageId: string): Promi
     request.onsuccess = () => done((request.result as OutboxItem | undefined) ?? null);
     request.onerror = () => fail(request.error);
   });
-  return item?.user_id === userId ? item : null;
+  return item?.user_id === userId ? decode(item,await deviceKey(userId)) : null;
 }
 
 

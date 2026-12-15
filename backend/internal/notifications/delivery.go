@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/ecdh"
 	"encoding/base64"
+	"errors"
 	push "github.com/SherClockHolmes/webpush-go"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"net/url"
@@ -72,12 +74,15 @@ func (h *HTTPHandler) RegisterDelivery(m *http.ServeMux, p *pgxpool.Pool, ctx co
 				for range 40 {
 					var sid, mid string
 					e := p.QueryRow(ctx, `WITH j AS (SELECT subscription_id,message_id FROM push_jobs WHERE due<=now() ORDER BY due LIMIT 1 FOR UPDATE SKIP LOCKED)
- UPDATE push_jobs q SET tries=tries+1,due=now()+interval '15 seconds' FROM j WHERE q.subscription_id=j.subscription_id AND q.message_id=j.message_id RETURNING q.subscription_id::text,q.message_id::text`).Scan(&sid, &mid)
+ UPDATE push_jobs q SET tries=tries+1,due=now()+make_interval(secs=>least(300,15*(1<<least(tries,5)))) FROM j WHERE q.subscription_id=j.subscription_id AND q.message_id=j.message_id RETURNING q.subscription_id::text,q.message_id::text`).Scan(&sid, &mid)
 					if e != nil {
 						break
 					}
 					var sub push.Subscription
 					e = p.QueryRow(ctx, subscriptionSQL, sid, mid).Scan(&sub.Endpoint, &sub.Keys.P256dh, &sub.Keys.Auth)
+					if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+						continue
+					}
 					if e == nil && supported(sub.Endpoint) && validKeys(sub.Keys.P256dh, sub.Keys.Auth) {
 						resp, err := push.SendNotificationWithContext(ctx, []byte("new"), &sub, &opts)
 						if err != nil {
@@ -102,7 +107,7 @@ const subscriptionSQL = `SELECT s.endpoint,s.p256dh,s.auth_secret FROM push_jobs
  JOIN sessions x ON x.id=s.session_id AND x.user_id=s.user_id JOIN users u ON u.id=s.user_id
  JOIN messages m ON m.id=q.message_id JOIN chat_members cm ON cm.user_id=s.user_id AND cm.chat_id=m.chat_id
  JOIN chats c ON c.id=m.chat_id LEFT JOIN direct_chat_pairs d ON d.chat_id=c.id
- WHERE q.subscription_id=$1 AND q.message_id=$2 AND q.tries<=3 AND m.created_at>now()-interval '3 minutes'
+ WHERE q.subscription_id=$1 AND q.message_id=$2 AND q.tries<=7 AND m.created_at>now()-interval '20 minutes'
  AND m.deleted_at IS NULL AND s.revoked_at IS NULL AND u.status='active' AND x.revoked_at IS NULL AND x.expires_at>now()
  AND cm.left_at IS NULL AND cm.last_read_sequence<m.sequence AND (d.request_state IN ('accepted','pending') OR (c.kind='group' AND (SELECT enabled FROM group_policy)))
  AND NOT EXISTS(SELECT FROM user_blocks WHERE (blocker_id=m.sender_id AND blocked_id=s.user_id) OR (blocked_id=m.sender_id AND blocker_id=s.user_id))`

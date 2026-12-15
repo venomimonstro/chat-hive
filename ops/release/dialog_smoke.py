@@ -90,9 +90,27 @@ def run(browser):
     first.reload()
     expect(reply).to_be_visible()
     expect(first.locator(".messageBubble p")).to_have_count(2)
+    first.locator("textarea").fill("Черновик для проверки")
+    first.wait_for_function("Object.keys(sessionStorage).some(k => k.startsWith('hive.vault.draft'))", timeout=4000)
+    first.reload()
+    expect(first.locator("textarea")).to_have_value("Черновик для проверки")
+    first.wait_for_function("!!navigator.serviceWorker.controller")
     first.context.set_offline(True)
     try:
         send(first, "Из очереди")
+        first.wait_for_function("""async () => {
+          const db = await new Promise(resolve => {
+            const req = indexedDB.open('chat-client')
+            req.onsuccess = () => resolve(req.result)
+          })
+          const req = db.transaction('outbox_scoped').objectStore('outbox_scoped').getAll()
+          db.close()
+          return new Promise(resolve => {
+            req.onsuccess = () => resolve(req.result.some(row => !row.body && row.cipher && row.iv))
+          })
+        }""", timeout=5000)
+        first.reload()
+        expect(first.locator("article", has_text="Из очереди")).to_be_visible()
     finally:
         first.context.set_offline(False)
     second.bring_to_front()
@@ -114,6 +132,9 @@ def run(browser):
     expect(first.locator(".pinnedChat")).to_have_count(1)
     first.locator(".folders").get_by_text("★ Избранное").click()
     first.locator(".favoritesView textarea").fill("Личная заметка")
+    first.locator(".folders").get_by_text("Все", exact=True).click()
+    first.locator(".folders").get_by_text("★ Избранное").click()
+    expect(first.locator(".favoritesView textarea")).to_have_value("Личная заметка")
     first.locator(".favoritesView form button").click()
     expect(first.locator(".favoritesView article")).to_have_count(1)
     first.reload()
@@ -135,6 +156,8 @@ def run(browser):
     other_tab.wait_for_url(BASE + "/login")
     first.wait_for_url(BASE + "/login")
     expect(first.locator("input[type=email]")).to_be_visible()
+    if first.evaluate("Object.keys(sessionStorage).some(k => k.startsWith('hive.vault.'))"):
+        raise RuntimeError("Private session data remained after logout")
     print("PASS cross-tab logout")
 
 

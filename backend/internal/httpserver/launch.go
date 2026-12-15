@@ -46,7 +46,7 @@ func coreAPIAllowed(method, path string) bool {
 	if path == "/api/v1/admin/control" {
 		return match("POST")
 	}
-	if path == "/api/v1/me/marks" || path == "/api/v1/me/library" {
+	if path == "/api/v1/me/receipts" || path == "/api/v1/me/marks" || path == "/api/v1/me/library" {
 		return match("POST")
 	}
 	if path == "/api/v1/me/group-policy" {

@@ -153,6 +153,12 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 		t.Fatal("missing saved message")
 	}
 	lib(a, `{"action":"delete","id":"`+note+`"}`)
+	receipt := func(token string) string {
+		return call(token, "POST", "me/receipts", `{"chat":"`+chat+`","ids":["`+marked+`"]}`, 200)
+	}
+	if strings.Contains(receipt(b), marked) {
+		t.Fatal("sender cannot acknowledge own message")
+	}
 	path := "chats/" + chat + "/files"
 	call(b, "POST", path, "sample", 404)
 	parts := path + "?upload=" + uuid.NewString() + "&total=6&offset="
@@ -174,6 +180,13 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	exec("INSERT INTO messages(chat_id,sender_id,client_message_id,sequence,body) VALUES($1,$2,gen_random_uuid(),27,$3)", chat, me, "file:"+file.ID+"\nФото · a.jpg")
 	call(b, "GET", download, "", 404)
 	exec("INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2)", chat, other)
+	if strings.Contains(receipt(b), marked) {
+		t.Fatal("premature delivery")
+	}
+	receipt(a)
+	if !strings.Contains(receipt(b), marked) {
+		t.Fatal("missing delivery")
+	}
 	if call(b, "GET", download, "", 200) != "sample" {
 		t.Fatal("payload changed")
 	}

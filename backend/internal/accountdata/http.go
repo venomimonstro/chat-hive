@@ -144,6 +144,10 @@ func (h *HTTPHandler) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.DeleteAccount(r.Context(), session.UserID); err != nil {
+		if errors.Is(err, ErrAdminAccount) {
+			writeAccountError(w, 409, "admin_account", "Сначала передайте полномочия и снимите административную роль")
+			return
+		}
 		h.logger.Error("account deletion failed", "error", err, "user_id", session.UserID)
 		writeAccountError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Try again later")
 		return

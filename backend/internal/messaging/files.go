@@ -28,7 +28,16 @@ const allowedTransfer = ` FROM direct_chat_pairs d JOIN chat_members cm ON cm.ch
  WHERE cm.user_id=$1 AND cm.left_at IS NULL AND d.chat_id=$2 AND d.request_state='accepted'
  AND NOT EXISTS(SELECT FROM user_blocks b WHERE (b.blocker_id=d.user_low AND b.blocked_id=d.user_high) OR (b.blocker_id=d.user_high AND b.blocked_id=d.user_low))`
 
+func transferBudget(key string, defaultMiB int64) int64 {
+	n, err := strconv.ParseInt(os.Getenv(key), 10, 64)
+	if err != nil || n < 8 || n > 1048576 {
+		n = defaultMiB
+	}
+	return n << 20
+}
 func (h *HTTPHandler) registerFiles(m *http.ServeMux, s *PostgresStore) {
+	userBudget := transferBudget("CHAT_TRANSFER_USER_MIB", 64)
+	totalBudget := transferBudget("CHAT_TRANSFER_TOTAL_MIB", 1024)
 	m.HandleFunc("POST /api/v1/chats/{chat_id}/files", func(w http.ResponseWriter, r *http.Request) {
 		a, ok := h.guard.Required(w, r)
 		if !ok {
@@ -95,8 +104,8 @@ func (h *HTTPHandler) registerFiles(m *http.ServeMux, s *PostgresStore) {
 			err = tx.QueryRow(ctx, `INSERT INTO chat_transfers(owner_id,chat_id,payload,upload_id,expected)
  SELECT $1,$2,$3::bytea,NULLIF($4,'')::uuid,$5::int WHERE EXISTS(SELECT 1`+allowedTransfer+`)
  AND (SELECT count(*) FROM chat_transfers WHERE owner_id=$1)<150 AND (SELECT count(*) FROM chat_transfers)<10000
- AND (SELECT coalesce(sum(coalesce(expected,octet_length(payload))),0) FROM chat_transfers WHERE owner_id=$1)+$5::int<=67108864
- AND (SELECT coalesce(sum(coalesce(expected,octet_length(payload))),0) FROM chat_transfers)+$5::int<=1073741824 RETURNING id::text`, a.UserID, chat, data, upload, total).Scan(&id)
+ AND (SELECT coalesce(sum(coalesce(expected,octet_length(payload))),0) FROM chat_transfers WHERE owner_id=$1)+$5::int<=$6::bigint
+ AND (SELECT coalesce(sum(coalesce(expected,octet_length(payload))),0) FROM chat_transfers)+$5::int<=$7::bigint RETURNING id::text`, a.UserID, chat, data, upload, total, userBudget, totalBudget).Scan(&id)
 		}
 		if err != nil || tx.Commit(ctx) != nil {
 			w.WriteHeader(409)

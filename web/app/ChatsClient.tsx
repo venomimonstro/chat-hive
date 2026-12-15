@@ -1,5 +1,6 @@
 'use client';
 
+import {savePrivate,readPrivate} from '../lib/tabVault';
 import {Favorites} from '../components/Favorites';
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {TabAlerts} from '../components/TabAlerts';
@@ -78,7 +79,7 @@ export function ChatsClient() {
     let active=true;
     if(!userId)return;
     async function check(){
-      if(document.hidden)return;
+      if(document.hidden||!navigator.onLine)return;
       try{
         const data=await chatTool<{items:unknown[]}>('message-requests?limit=50');
         if(active)countRequests(data.items?.length||0);
@@ -115,6 +116,7 @@ export function ChatsClient() {
   const draftsRef = useRef(new Map<string,string>());
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const shouldStickToBottomRef = useRef(true);
+  const [unreadStart,setUnreadStart]=useState<{chat:string;after:number}|null>(null);
   const lastScrolledChatRef = useRef('');
   const olderScrollAnchorRef = useRef<{ chatID: string; height: number; top: number } | null>(null);
   const lastFetchErrorRef = useRef('');
@@ -156,6 +158,7 @@ export function ChatsClient() {
     setHasOlder(cached?.hasOlder ?? false);
     setOlderLoading(false);
     setMessageLoading(Boolean(chat) && !cached);
+    setUnreadStart(chat?.unread_count?{chat:chat.chat_id,after:chat.last_read_sequence}:null);
     setSelected(chat);
     setReplyingTo(null);
     setEditing(null);
@@ -324,7 +327,15 @@ export function ChatsClient() {
         const requested = new URLSearchParams(window.location.search).get('chat');
         if (requested) {
           const match = items.find((item) => item.chat_id === requested);
-          if (match) setSelected(match);
+          if (match) chooseChat(match,true);
+        } else if (new URLSearchParams(location.search).has('inbox')) {
+          const unread=items.filter(c=>c.unread_count>0);
+          if(unread.length===1)chooseChat(unread[0]);
+          else if(unread.length>1)setFolder('unread');
+          else {
+            const pending=await chatTool<{items:unknown[]}>('message-requests?limit=1').catch(()=>null);
+            if(mounted&&pending?.items?.length&&!selectedIdRef.current)location.replace('/requests');
+          }
         }
       })
       .catch(() => { if (mounted) setListFailed(true); })
@@ -553,7 +564,13 @@ export function ChatsClient() {
       return;
     }
     if (lastScrolledChatRef.current !== selected.chat_id) {
-      pane.scrollTop = pane.scrollHeight;
+      if(!messages.some(m=>m.chat_id===selected.chat_id))return;
+      const marker=pane.querySelector<HTMLElement>('.unreadDivider');
+      if(marker){
+        pane.scrollTop+=marker.getBoundingClientRect().top-pane.getBoundingClientRect().top-10;
+        shouldStickToBottomRef.current=pane.scrollHeight-pane.scrollTop-pane.clientHeight<=12;
+        setAway(!shouldStickToBottomRef.current);
+      }else pane.scrollTop = pane.scrollHeight;
       lastScrolledChatRef.current = selected.chat_id;
       return;
     }
@@ -594,6 +611,17 @@ export function ChatsClient() {
   const [library,openLibrary]=useState(false),[label,setLabel]=useState('');
   const markVersion=useRef(0);
   const current=selected?.chat_id||'';
+  useEffect(()=>{
+    if(!current||!scope||draftsRef.current.has(current))return;
+    let live=true;
+    const version=draftVersion.current;
+    void readPrivate(scope,'draft.'+current).then(value=>{
+      if(live&&value&&draftVersion.current===version&&selectedIdRef.current===current){
+        draftsRef.current.set(current,value);setDraft(value);
+      }
+    });
+    return()=>{live=false};
+  },[current,scope]);
   const marks:Marks=meta?.owner===userId&&meta?.chat===current?meta.data:{};
   const folders=meta?.owner===userId?meta?.data.folders:undefined;
   const pinned=useMemo(()=>new Set(meta?.owner===userId?meta?.data.pinned:[]),[meta,userId]);
@@ -611,7 +639,7 @@ export function ChatsClient() {
   }
   useEffect(()=>{
     openLibrary(false);setLabel('');void mark();
-    const timer=setInterval(()=>{if(current&&!document.hidden)void mark()},18000);
+    const timer=setInterval(()=>{if(current&&!document.hidden&&navigator.onLine)void mark()},18000);
     return()=>{clearInterval(timer);markVersion.current++};
   },[target,userId,current]);
   // Fetch older organized chats separately so they do not move the normal paging cursor.
@@ -647,8 +675,36 @@ export function ChatsClient() {
     () => scopedChatMessages(messages, selected?.chat_id),
     [messages, selected?.chat_id]
   );
+  useEffect(()=>{
+    if(!current||!scope||messageLoading||!visibleMessages.length)return;
+    const recent=visibleMessages.slice(-30).map(m=>({mine:m.sender_id===userId,body:m.deleted_at?'Сообщение удалено':m.body,at:m.created_at}));
+    void savePrivate(scope,'recent',JSON.stringify({chat:current,until:Date.now()+900000,recent}));
+  },[scope,current,userId,messageLoading,visibleMessages]);
   const messageByID = useMemo(() => new Map(visibleMessages.filter((item) => !item.local_status).map((item) => [item.id, item])), [visibleMessages]);
 
+  const [delivery,setDelivery]=useState<{scope:string;chat:string;ids:Set<string>}>();
+  const receiptIDs=useMemo(()=>visibleMessages.filter(m=>!m.local_status&&!m.deleted_at).slice(-80).map(m=>m.id).join(','),[visibleMessages]);
+  useEffect(()=>{
+    if(!scope||!current||selected?.kind!=='direct'||selected.request_pending||!receiptIDs)return;
+    let live=true,busy=false;
+    const sync=async()=>{
+      if(!live||busy||!navigator.onLine||document.hidden)return;
+      busy=true;
+      try{
+        const ids=await chatTool<string[]>('me/receipts',{chat:current,ids:receiptIDs.split(',')});
+        if(live&&selectedIdRef.current===current&&accountRef.current===userId)
+          setDelivery({scope,chat:current,ids:new Set(ids)});
+      }catch{ /* Absence of an acknowledgement must not imply delivery. */ }
+      finally{busy=false}
+    };
+    const timer=setTimeout(sync,180);
+    const poll=waitingReceipt()?setInterval(sync,12000):undefined;
+    function waitingReceipt(){return (selected?.peer_read_sequence??0)<(selected?.last_message?.sequence??0)&&selected?.last_message?.sender_id===userId}
+    window.addEventListener('online',sync);
+    document.addEventListener('visibilitychange',sync);
+    return()=>{live=false;clearTimeout(timer);clearInterval(poll);window.removeEventListener('online',sync);document.removeEventListener('visibilitychange',sync)};
+  },[scope,current,userId,receiptIDs,selected?.kind,selected?.request_pending,selected?.last_message?.sequence,selected?.peer_read_sequence,selected?.last_message?.sender_id]);
+  const dividerIndex=unreadStart?.chat===current?visibleMessages.findIndex(m=>!m.local_status&&!m.deleted_at&&m.sender_id!==userId&&m.sequence>unreadStart.after):-1;
   const newestIncoming = visibleMessages.filter(m => !m.local_status && !m.deleted_at && m.sender_id !== userId).at(-1)?.sequence;
   const waitingForRead = selected?.last_message?.sender_id === userId &&
     (selected?.peer_read_sequence ?? 0) < (selected?.last_message?.sequence ?? 0);
@@ -819,8 +875,7 @@ export function ChatsClient() {
         const updated = await editChatMessage(editing.id, text);
         if (selectedIdRef.current === originalChat && accountRef.current === originalOwner) {
           setMessages((current) => current.map((item) => item.id === updated.id ? updated : item));
-          if (version === draftVersion.current) setDraft('');
-          draftsRef.current.delete(originalChat);
+          if (version === draftVersion.current) setDraft(draftsRef.current.get(originalChat)??'');
           setEditing(null);
           void refreshChats();
         }
@@ -852,13 +907,16 @@ export function ChatsClient() {
       if (version === draftVersion.current) {
         setDraft('');
         draftsRef.current.delete(item.chat_id);
+        void savePrivate(scope,"draft."+item.chat_id,"");
       }
       setReplyingTo(null);
       shouldStickToBottomRef.current = true;
     }
     if (accountRef.current !== item.user_id) return;
-    if (!attachment && selectedIdRef.current !== item.chat_id && draftsRef.current.get(item.chat_id) === draft)
+    if (!attachment && selectedIdRef.current !== item.chat_id && draftsRef.current.get(item.chat_id) === draft){
       draftsRef.current.delete(item.chat_id);
+      void savePrivate(scope,'draft.'+item.chat_id,'');
+    }
     if (selectedIdRef.current === item.chat_id) {
       setMessages(current => reconcileTimeline(current, [], [item], userId, item.chat_id, true));
     }
@@ -1030,12 +1088,14 @@ export function ChatsClient() {
                   const date = new Date(message.created_at);
                   const startsDay = !index || new Date(visibleMessages[index-1].created_at).toDateString() !== date.toDateString();
                   const read = message.sequence <= (selected.peer_read_sequence ?? 0);
-                  const status = read ? (en?'Read':'Прочитано') : (en?'Accepted by server':'Принято сервером');
+                  const delivered=delivery?.chat===current&&delivery.scope===scope&&delivery.ids.has(message.id);
+                  const status = read ? (en?'Read':'Прочитано') : delivered ? (en?'Delivered':'Доставлено') : (en?'Accepted by server':'Принято сервером');
                   const mine = message.sender_id === userId;
                   const replied = message.reply_to_id ? messageByID.get(message.reply_to_id) : undefined;
                   return (
                     <div className="messageEntry" key={message.sender_id+':'+message.client_message_id}>
                     {startsDay && <div className="dayChip">{date.toDateString() === new Date().toDateString() ? (en?'Today':'Сегодня') : date.toLocaleDateString(en?'en-US':'ru-RU',{day:'numeric', month:'long',year:'numeric'})}</div>}
+                    {index===dividerIndex&&<div className="unreadDivider"><span>{en?'Unread messages':'Непрочитанные сообщения'}</span></div>}
                     <div onTouchStart={e=>{const t=e.touches[0];touch.current=e.touches.length===1?{x:t.clientX,y:t.clientY}:null;}}
                       onTouchCancel={()=>{touch.current=null;}}
                       onTouchEnd={e=>{
@@ -1053,11 +1113,11 @@ export function ChatsClient() {
                         {message.reply_to_id && !replied && <small>{en?'Reply to earlier message':'Ответ на более раннее сообщение'}</small>}
                         {replied ? <button className="messageReplyPreview" type="button" onClick={() => document.getElementById(`message-${replied.id}`)?.scrollIntoView({ block: 'center' })}>{replied.body || t.removed}</button> : null}
                         {roomId&&!mine&&<span className="roomSender">{people.find(p=>p.user_id===message.sender_id)?.display_name||'Участник'}</span>}
-                        <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : <Content scope={scope} key={message.chat_id+message.id+message.body.slice(0,42)} chat={message.chat_id} text={message.body}/>}</p>
+                        <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : <Content created={message.created_at} scope={scope} key={message.chat_id+message.id+message.body.slice(0,42)} chat={message.chat_id} text={message.body}/>}</p>
                         {!message.deleted_at&&marks.reactions?.filter(r=>r.id===message.id).map(r=><button className="reactionChip" key={r.reaction} aria-pressed={r.mine} onClick={()=>mark('react',message.id,r.reaction)}>{r.reaction} {r.n}</button>)}
                         <div className="messageMeta">
                           <time dateTime={message.created_at}>{date.toLocaleTimeString(en?'en-GB':'ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
-                          {mine && !message.local_status && <span className="receipt" role="img" aria-label={status} title={status}><ChatIcon name={read?'read':'sent'}/></span>}
+                          {mine && !message.local_status && <span className="receipt" data-state={read?'read':delivered?'delivered':'sent'} role="img"  aria-label={status} title={status}><ChatIcon name={read||delivered?'read':'sent'}/></span>}
                           {message.edited_at ? <span>{t.edited}</span> : null}
                           {message.local_status === 'sending' ? <span>{networkOnline ? t.sending : (en?'Queued':'В очереди')}</span> : null}
                           {message.local_status === 'failed' ? <><button type="button" onClick={() => void retry(message)}>{t.retry}</button><button type="button" onClick={()=>void discard(message)}>{en?'Remove':'Убрать'}</button></> : null}
@@ -1081,7 +1141,7 @@ export function ChatsClient() {
                   );
                 })}
               </div>
-              {away && <button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/></button>}
+              {away && <button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/>{selected.unread_count>0&&<b className="latestCount">{selected.unread_count}</b>}</button>}
               {selected.request_pending && selected.last_message && !editing && <div className="pendingNotice">{en?'Waiting for your invitation to be accepted':'Запрос отправлен. Дождитесь ответа собеседника.'}</div>}
               {(replyingTo || editing) ? (
                 <div className="composerContext">
@@ -1094,7 +1154,7 @@ export function ChatsClient() {
                 const at=box.selectionStart;
                 const value=draft.slice(0,at)+icon+draft.slice(box.selectionEnd);
                 if(value.length>4096)return;
-                draftVersion.current++;setDraft(value);if(!editing)draftsRef.current.set(selected.chat_id,value);
+                draftVersion.current++;setDraft(value);if(!editing){draftsRef.current.set(selected.chat_id,value);void savePrivate(scope,"draft."+selected.chat_id,value)}
                 box.focus();requestAnimationFrame(()=>box.setSelectionRange(at+icon.length,at+icon.length));
               }}>{icon}</button>)}</div>}
               <form className="messageComposer"  onSubmit={send}>
@@ -1105,7 +1165,7 @@ export function ChatsClient() {
                   const next = e.target.value;
                   draftVersion.current++;
                   setDraft(next);
-                  if (!editing && selectedIdRef.current) draftsRef.current.set(selectedIdRef.current, next);
+                  if (!editing && selectedIdRef.current) {draftsRef.current.set(selectedIdRef.current, next);void savePrivate(scope,"draft."+selectedIdRef.current,next)}
                 }} rows={1} maxLength={4096} placeholder={editing ? t.edit : t.message} aria-label={t.message} onKeyDown={(e) => {
                   // Do not submit mid-composition for Cyrillic/Chinese IMEs.
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer:coarse)').matches) {

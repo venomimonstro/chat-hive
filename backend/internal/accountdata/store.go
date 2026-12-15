@@ -3,6 +3,7 @@ package accountdata
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -345,6 +346,8 @@ func (s *Store) writeSessions(ctx context.Context, userID string, w io.Writer, e
 	return writeArray(w, enc, "sessions", items)
 }
 
+var ErrAdminAccount = errors.New("transfer administrative role before deleting account")
+
 func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -357,6 +360,13 @@ func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 	}
 	if status == "deleted" {
 		return nil
+	}
+	var admin bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM admin_users WHERE user_id=$1)", userID).Scan(&admin); err != nil {
+		return err
+	}
+	if admin {
+		return ErrAdminAccount
 	}
 	anonymousUsername := "deleted_" + strings.ReplaceAll(userID, "-", "")[:16]
 	if _, err := tx.Exec(ctx, `UPDATE users SET status='deleted',updated_at=now() WHERE id=$1::uuid`, userID); err != nil {
