@@ -17,7 +17,7 @@ test('chat switches do not persist message history or drafts in storage',()=>{
 test('message send uses durable outbox before delivery and an IME-safe submit',()=>{
  const source=read('app/ChatsClient.tsx');
  const queue=source.indexOf('await enqueueOutbox(item)');
- const deliver=source.indexOf('if (navigator.onLine) await deliver(item)');
+ const deliver=source.indexOf('await flushOutbox()', source.indexOf('async function send('));
  assert.ok(queue>=0 && deliver>queue, 'message must be persisted before sending');
  assert.match(source,/!e\.nativeEvent\.isComposing/);
  assert.match(source,/createPendingRef\.current/);

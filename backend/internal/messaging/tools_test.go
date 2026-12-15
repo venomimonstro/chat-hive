@@ -130,6 +130,29 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 		}
 	}
 
+	lib := func(token, body string) string { return call(token, "POST", "me/library", body, 200) }
+	note := uuid.NewString()
+	for range 2 {
+		lib(a, `{"action":"note","id":"`+note+`","body":"Личная записка"}`)
+	}
+	if r := lib(a, `{"action":"list","query":"ЗАПИСКА"}`); strings.Count(r, "Личная записка") != 1 {
+		t.Fatal(r)
+	}
+	if r := lib(b, `{"action":"list"}`); strings.Contains(r, "записка") {
+		t.Fatal("note crossed accounts")
+	}
+	lib(b, `{"action":"delete","id":"`+note+`"}`)
+	if !strings.Contains(lib(a, `{"action":"list"}`), "записка") {
+		t.Fatal("note deleted by other account")
+	}
+	call(a, "POST", "me/marks", `{"chat":"`+chat+`","action":"chat-pin","value":"yes"}`, 200)
+	if !strings.Contains(lib(a, `{"action":"organized"}`), chat) {
+		t.Fatal("pin missing")
+	}
+	if !strings.Contains(lib(a, `{"action":"list"}`), marked) {
+		t.Fatal("missing saved message")
+	}
+	lib(a, `{"action":"delete","id":"`+note+`"}`)
 	path := "chats/" + chat + "/files"
 	call(b, "POST", path, "sample", 404)
 	parts := path + "?upload=" + uuid.NewString() + "&total=6&offset="
@@ -183,7 +206,10 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	call(b, "GET", download, "", 404)
 	exec("UPDATE chat_members SET left_at=now() WHERE chat_id=$1", chat)
 	search("0", 0)
-	exec("UPDATE users SET status='suspended' WHERE id=$1", me)
+	if strings.Contains(lib(a, `{"action":"list"}`), marked) {
+		t.Fatal("saved message after leaving")
+	}
+	exec("UPDATE users SET status='suspended'  WHERE id=$1", me)
 	call(a, "POST", "contacts/resolve", phone, 401)
 	exec("UPDATE users SET status='active' WHERE id=$1", me)
 	call(a, "POST", "contacts/resolve", phone, 401)

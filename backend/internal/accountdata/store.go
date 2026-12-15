@@ -135,6 +135,9 @@ func (s *Store) WriteExport(ctx context.Context, userID string, w io.Writer) err
 	if err := s.writeReplies(ctx, userID, w, enc); err != nil {
 		return err
 	}
+	if err := s.writeNotes(ctx, userID, w, enc); err != nil {
+		return err
+	}
 	if err := s.writeMessages(ctx, userID, w, enc); err != nil {
 		return err
 	}
@@ -362,6 +365,12 @@ func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 	if _, err := tx.Exec(ctx, `UPDATE profiles SET username=$2,display_name='Deleted user',bio='',avatar_media_id=NULL,onboarding_completed_at=NULL,updated_at=now() WHERE user_id=$1::uuid`, userID, anonymousUsername); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, "DELETE FROM personal_notes WHERE user_id=$1", userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM saved_messages WHERE user_id=$1", userID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM user_identities WHERE user_id=$1::uuid`, userID); err != nil {
 		return err
 	}
@@ -384,4 +393,37 @@ func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (s *Store) writeNotes(ctx context.Context, user string, w io.Writer, enc *json.Encoder) error {
+	rows, err := s.pool.Query(ctx, "SELECT body,created_at FROM personal_notes WHERE user_id=$1 ORDER BY position", user)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if _, err = io.WriteString(w, `,"personal_notes":[`); err != nil {
+		return err
+	}
+	first := true
+	for rows.Next() {
+		var body string
+		var created time.Time
+		if err = rows.Scan(&body, &created); err != nil {
+			return err
+		}
+		if !first {
+			if _, err = io.WriteString(w, ","); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err = enc.Encode(map[string]any{"body": body, "created_at": created}); err != nil {
+			return err
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	_, err = io.WriteString(w, "]")
+	return err
 }

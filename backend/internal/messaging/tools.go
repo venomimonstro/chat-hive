@@ -14,6 +14,7 @@ import (
 func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 	h.registerFiles(m, s)
 	h.registerMarks(m, s)
+	h.registerLibrary(m, s)
 	h.registerMail(m, s)
 	privacy := func(w http.ResponseWriter, r *http.Request) {
 		a, ok := h.guard.Required(w, r)

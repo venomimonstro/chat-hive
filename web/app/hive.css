@@ -144,3 +144,21 @@
 .messageComposer .pickEmoji[aria-expanded=true],.messageComposer .pickEmoji:hover,.messageComposer .attachFile:hover{
  background:var(--color-accent-soft);
 }
+
+.favoritesView{padding:14px;display:grid;gap:12px;overflow-wrap:anywhere;min-width:0}
+.favoritesView header,.favoritesView form{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.favoritesView header strong{font-size:19px;color:var(--blue)}
+.favoritesView article{padding:14px;background:var(--color-surface);border:1px solid var(--color-line);border-radius:18px;min-width:0}
+.favoritesView p{white-space:pre-wrap;line-height:1.45;margin:8px 0}
+.favoritesView small,.favoritesView>p{color:var(--color-muted)}
+.favoritesView button,.folderChoices button{border:0;border-radius:20px;padding:10px 14px;cursor:pointer;background:var(--color-accent-soft);color:var(--blue);font-weight:600}
+.favoritesView form button,.folderChoices button[aria-pressed=true]{background:var(--blue);color:white}
+.favoritesView button:disabled{opacity:.55}
+.favoritesView textarea,.favoritesView input{border-radius:15px;min-width:0;width:100%;padding:12px;font:inherit;color:inherit;background:var(--color-surface);border:1px solid var(--color-line);resize:vertical}
+.folderChoices{display:flex;flex-wrap:wrap;gap:6px}
+.pinnedChat{color:var(--blue);font-size:12px}
+.favoritesView form button{white-space:nowrap;flex:none;padding-inline:12px}
+.favoritesView form textarea{flex:1}
+.favoritesView article a{overflow-wrap:anywhere;color:var(--blue)}
+.favoritesView header{padding-bottom:4px}
+.favoritesView article small{font-size:12px}

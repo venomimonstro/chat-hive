@@ -115,6 +115,9 @@ func (s *PostgresStore) EnsureDirectChat(ctx context.Context, userID, peerUserna
 }
 
 func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int, beforeUpdatedAt string) ([]ChatSummary, error) {
+	return s.chatPage(ctx, userID, limit, beforeUpdatedAt, false)
+}
+func (s *PostgresStore) chatPage(ctx context.Context, userID string, limit int, beforeUpdatedAt string, organized bool) ([]ChatSummary, error) {
 	const query = `
 		SELECT c.id::text, c.kind, c.title, c.updated_at, cm.last_read_sequence,
                CASE WHEN d.request_state='accepted' AND NOT EXISTS (
@@ -140,10 +143,10 @@ func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int,
 		WHERE cm.user_id=$1::uuid AND cm.left_at IS NULL
           AND (NOT $4::boolean OR (c.kind='direct' OR (SELECT enabled FROM group_policy)))
 		  AND ` + visibleMembership + `
-		  AND (NULLIF($2,'') IS NULL OR c.updated_at < NULLIF($2,'')::timestamptz)
-		ORDER BY c.updated_at DESC, c.id DESC
+		  AND (NOT $5::boolean OR cm.chat_pinned OR cm.folder<>'') AND (NULLIF($2,'') IS NULL OR c.updated_at < NULLIF($2,'')::timestamptz)
+		ORDER BY ($5::boolean AND cm.chat_pinned) DESC,c.updated_at DESC, c.id DESC
 		LIMIT $3`
-	rows, err := s.pool.Query(ctx, query, userID, beforeUpdatedAt, limit, s.coreOnly)
+	rows, err := s.pool.Query(ctx, query, userID, beforeUpdatedAt, limit, s.coreOnly, organized)
 	if err != nil {
 		return nil, err
 	}

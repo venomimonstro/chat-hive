@@ -1,5 +1,6 @@
 'use client';
 
+import {Favorites} from '../components/Favorites';
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {TabAlerts} from '../components/TabAlerts';
 import {Rooms} from '../components/Rooms';
@@ -102,6 +103,7 @@ export function ChatsClient() {
   const [error, setError] = useState('');
   const selectedIdRef = useRef('');
   const flushingRef = useRef(false);
+  const flushAgain = useRef(false);
   const realtimeConnectedRef = useRef(false);
   const sendingIdsRef = useRef(new Set<string>());
   const outboxRetryRef = useRef(new Map<string, RetryState>());
@@ -173,6 +175,7 @@ export function ChatsClient() {
   },[chats,draft,editing]);
 
   function refreshChats(): Promise<void> {
+    if (!navigator.onLine) return Promise.resolve();
     if (refreshingChatsRef.current) return refreshingChatsRef.current;
     const owner = accountRef.current;
     if (!owner) return Promise.resolve();
@@ -210,7 +213,7 @@ export function ChatsClient() {
   }
 
   async function syncLatest(chatID: string) {
-    if (!chatID) return;
+    if (!chatID || !navigator.onLine) return;
     if (syncingChatsRef.current.has(chatID)) {
       pendingSync.current.add(chatID);
       return;
@@ -240,7 +243,8 @@ export function ChatsClient() {
   }
 
   async function flushOutbox() {
-    if (!accountRef.current || flushingRef.current || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if(flushingRef.current){flushAgain.current=true;return}
+    if (!accountRef.current || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     flushingRef.current = true;
     try {
       // Reading an empty IndexedDB outbox should not trigger auth/session
@@ -250,10 +254,13 @@ export function ChatsClient() {
       const session = await getCurrentSession();
       if (!session || session.user_id !== accountRef.current) return;
       let delivered = 0;
+      const waiting = new Set<string>();
       for (const item of items) {
         if (item.user_id !== accountRef.current) break;
-        if (item.manual_retry || sendingIdsRef.current.has(item.client_message_id)) continue;
-        if (!readyForOutboxRetry(outboxRetryRef.current.get(item.client_message_id), Date.now())) continue;
+        if (!navigator.onLine || accountRef.current!==session.user_id) break;
+        if (item.manual_retry || waiting.has(item.chat_id)) continue;
+        if (sendingIdsRef.current.has(item.client_message_id)) { waiting.add(item.chat_id); continue; }
+        if (!readyForOutboxRetry(outboxRetryRef.current.get(item.client_message_id), Date.now())) { waiting.add(item.chat_id); continue; }
         sendingIdsRef.current.add(item.client_message_id);
         try {
           const result = await sendTextMessage(item.chat_id, item.body, item.client_message_id, item.reply_to_id ?? '', item.user_id);
@@ -270,6 +277,7 @@ export function ChatsClient() {
           if ((reason as {permanent?:boolean})?.permanent) await pauseOutbox(item).catch(()=>undefined);
           if (accountRef.current === item.user_id && selectedIdRef.current === item.chat_id)
             setMessages(list=>list.map(m=>m.local_status && m.client_message_id === item.client_message_id ? {...m,local_status:'failed'} : m));
+          waiting.add(item.chat_id);
           // Retain durable data, but avoid hammering a degraded API.
           outboxRetryRef.current.set(item.client_message_id,
             nextOutboxRetry(outboxRetryRef.current.get(item.client_message_id), Date.now()));
@@ -287,6 +295,7 @@ export function ChatsClient() {
       // IndexedDB failure must not crash the messenger shell.
     } finally {
       flushingRef.current = false;
+      if(flushAgain.current){flushAgain.current=false;void flushOutbox()}
     }
   }
 
@@ -337,7 +346,7 @@ export function ChatsClient() {
       selectedIdRef.current = '';
       setSelected(null);
       setMessages([]);
-      setChats([]);share(null);find(false);pick(false);resolveContact(undefined);setNewUsername('');setSearch('');
+      setChats([]);setExtra(undefined);setFolder("all");share(null);find(false);pick(false);resolveContact(undefined);setNewUsername('');setSearch('');
       setDraft('');
       setUserId('');
     }
@@ -368,10 +377,11 @@ export function ChatsClient() {
     const onConnection = (event: Event) => {
       realtimeConnectedRef.current = (event as CustomEvent<boolean>).detail === true;
     };
-    const onForeground = () => {
-      if (document.visibilityState !== 'visible') return;
-      void refreshChats();
+    const onForeground = (event:Event) => {
+      if(event.type==="online")outboxRetryRef.current.clear();
+      if (!navigator.onLine) return;
       void flushOutbox();
+      if (document.visibilityState === 'visible') void refreshChats();
     };
     window.addEventListener('chat:connection', onConnection);
     window.addEventListener('online', onForeground);
@@ -579,13 +589,14 @@ export function ChatsClient() {
     return()=>{live=false;clearInterval(timer)}
   },[userId,roomId,revision]);
   type Saved={id:string;body:string};
-  type Marks={folders?:Record<string,string>;pin?:Saved;saved?:Saved[];reactions?:{id:string;reaction:string;n:number;mine:boolean}[]};
+  type Marks={pinned?:string[];folders?:Record<string,string>;pin?:Saved;saved?:Saved[];reactions?:{id:string;reaction:string;n:number;mine:boolean}[]};
   const [meta,storeMeta]=useState<{owner:string;chat:string;data:Marks}>();
   const [library,openLibrary]=useState(false),[label,setLabel]=useState('');
   const markVersion=useRef(0);
   const current=selected?.chat_id||'';
   const marks:Marks=meta?.owner===userId&&meta?.chat===current?meta.data:{};
   const folders=meta?.owner===userId?meta?.data.folders:undefined;
+  const pinned=useMemo(()=>new Set(meta?.owner===userId?meta?.data.pinned:[]),[meta,userId]);
   const target=current||chats[0]?.chat_id;
   async function mark(action='',message='',value=''){
     if(!target||!userId)return;
@@ -594,6 +605,7 @@ export function ChatsClient() {
       const data=await chatTool<Marks>('me/marks',{chat:target,action,message,value});
       if(version!==markVersion.current||accountRef.current!==userId)return;
       storeMeta({owner:userId,chat:target,data});
+      if(action==='chat-pin')openLibrary(false);
       if(action==='folder'){setFolder('all');openLibrary(false)}
     }catch{if(action)setError('Не удалось сохранить изменение')}
   }
@@ -602,11 +614,32 @@ export function ChatsClient() {
     const timer=setInterval(()=>{if(current&&!document.hidden)void mark()},18000);
     return()=>{clearInterval(timer);markVersion.current++};
   },[target,userId,current]);
+  // Fetch older organized chats separately so they do not move the normal paging cursor.
+  const [extra,setExtra]=useState<{owner:string;items:ChatSummary[]}>();
+  const extraIDs=useMemo(()=>{
+    const loaded=new Set(chats.map(c=>c.chat_id));
+    return [...new Set([...pinned,...Object.keys(folders||{})])].filter(id=>!loaded.has(id)).sort().join(',');
+  },[pinned,folders,chats]);
+  useEffect(()=>{
+    let live=true;
+    if(!extraIDs||!userId){setExtra(undefined);return}
+    const fetchExtra=async()=>{
+      try{
+        const items=await chatTool<ChatSummary[]>('me/library',{action:'organized'});
+        if(live&&accountRef.current===userId)setExtra({owner:userId,items});
+      }catch{if(live)setExtra(undefined)}
+    };
+    void fetchExtra();
+    window.addEventListener('online',fetchExtra);
+    return()=>{live=false;window.removeEventListener('online',fetchExtra)};
+  },[extraIDs,userId]);
   const filteredChats = useMemo(() => {
     const needle = search.trim().replace(/^@/,'').toLowerCase();
-    return chats.filter(c => (c.kind === 'direct'||groups) && (folder==='all'||(folder.startsWith('custom:')&&folders?.[c.chat_id]===folder.slice(7))||(folder==='groups'&&c.kind==='group') || (folder==='unread'? c.unread_count>0 : folder==='pending'&&c.request_pending)) &&
-      [chatName(c),c.peer_username].some(v=>v?.toLowerCase().includes(needle)));
-  },[chats,search,folder,groups,folders]);
+    const missing=new Set(extraIDs.split(','));
+    const older=extra?.owner===userId?extra.items.filter(c=>missing.has(c.chat_id)&&(pinned.has(c.chat_id)||folder.startsWith('custom:'))):[];
+    return [...chats,...older].filter(c => (c.kind === 'direct'||groups) && (folder==='all'||(folder.startsWith('custom:')&&folders?.[c.chat_id]===folder.slice(7))||(folder==='groups'&&c.kind==='group') || (folder==='unread'? c.unread_count>0 : folder==='pending'&&c.request_pending)) &&
+      [chatName(c),c.peer_username].some(v=>v?.toLowerCase().includes(needle))).sort((a,b)=>Number(pinned.has(b.chat_id))-Number(pinned.has(a.chat_id)));
+  },[chats,search,folder,groups,folders,pinned,extra,extraIDs,userId]);
 
   // Never render a previous conversation's messages during React's
   // transitional render before selection effects have applied.
@@ -831,7 +864,10 @@ export function ChatsClient() {
     }
     // The item is durably queued under the original chat even if the user
     // navigated away while IndexedDB was committing it.
-    if (navigator.onLine) await deliver(item);
+    if (navigator.onLine) {
+      // Process the durable queue in creation order, including older offline sends.
+      await flushOutbox();
+    }
   }
 
   async function retry(message: LocalMessage) {
@@ -903,7 +939,7 @@ export function ChatsClient() {
           <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
           <div className="listTitle"><h1>{t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
           {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
-          <nav className="folders">{[...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['all',en?'All':'Все'],['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
+          <nav className="folders">{[['all',en?'All':'Все'],['favorites',en?'★ Saved':'★ Избранное'],...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
               <input autoFocus value={newUsername} disabled={creatingChat} onChange={(e) => {resolveContact(undefined);setNewUsername(e.target.value)}} placeholder="@ник или +7 9XX XXX-XX-XX" maxLength={80} aria-label={t.username} />
@@ -915,7 +951,8 @@ export function ChatsClient() {
           {showOfflineWarning ? <div className="networkBanner" role="status">{language === 'en' ? 'Offline. Messages will be queued on this device.' : 'Нет интернета. Сообщения будут сохранены в очереди на устройстве.'}</div> : null}
 
           <div className="chatList" aria-label={t.chats} role="region">
-            {loading ? <div className="chatSkeletons" aria-label={t.loadingChats}>
+            {folder==='favorites'&&userId?<Favorites key={userId} scope={scope} en={en} close={()=>setFolder('all')} changed={()=>void mark()}/>:<>
+            {loading ? <div className="chatSkeletons"  aria-label={t.loadingChats}>
               {[1,2,3,4,5].map((item) => <div className="chatSkeletonRow" key={item}>
                 <Skeleton width={44} height={44}/>
                 <div><Skeleton width="75%" height={12}/><Skeleton width="55%" height={10}/></div>
@@ -926,12 +963,12 @@ export function ChatsClient() {
               <button className={`chatRow chatRowButton ${selected?.chat_id === chat.chat_id ? 'isSelected' : ''}`} data-tone={(chatName(chat).codePointAt(0) ?? 0)%6} key={chat.chat_id} onClick={() => chooseChat(chat)}>
                 <Avatar name={chatName(chat)} />
                 <div className="chatCopy">
-                  <div className="chatHeadline"><strong>{chatName(chat)}</strong><time>{formatTime(chat.last_message?.created_at ?? chat.updated_at, language)}</time></div>
+                  <div className="chatHeadline"><strong>{pinned.has(chat.chat_id)&&<span className="pinnedChat" aria-label="Закреплено">◆ </span>}{chatName(chat)}</strong><time>{formatTime(chat.last_message?.created_at ?? chat.updated_at, language)}</time></div>
                   <div className="chatPreview"><span>{chat.last_message?.body?.replace(/^file:[a-f0-9-]{36}\n/,'') || (chat.kind === 'direct' ? `@${chat.peer_username}` : 'Новый чат')}</span>{chat.unread_count > 0 ? <Badge>{chat.unread_count}</Badge> : null}</div>
                 </div>
               </button>
             ))}
-            {moreChats && <Button variant="ghost" fullWidth disabled={paging} onClick={loadMoreChats}>{paging?t.loading:(en?'More chats':'Ещё чаты')}</Button>}
+            {moreChats && <Button variant="ghost" fullWidth disabled={paging} onClick={loadMoreChats}>{paging?t.loading:(en?'More chats':'Ещё чаты')}</Button>}</>}
           </div>
         </section>
 
@@ -953,8 +990,10 @@ export function ChatsClient() {
               {library&&<section className="toolSheet roomPanel">
               <div className="listTitle"><strong>Настройки чата</strong><button onClick={()=>openLibrary(false)}>Закрыть</button></div>
               {roomId&&groups&&<button onClick={()=>{openLibrary(false);panel('members')}}>Участники и приглашения</button>}
-              <label>Моя папка<input maxLength={24} value={label} placeholder="Например, Работа" onChange={e=>setLabel(e.target.value)}/></label>
-              <button onClick={()=>mark('folder','',label)}>Сохранить</button>
+              <button className="togglePin" onClick={()=>mark('chat-pin','',pinned.has(current)?'no':'yes')}>{pinned.has(current)?'Открепить чат':'Закрепить чат'}</button>
+              <div className="folderChoices">{Array.from(new Set(['Работа','Семья',...Object.values(folders||{})])).map(name=><button key={name} aria-pressed={folders?.[current]===name} onClick={()=>mark('folder','',name)}>{name}</button>)}</div>
+              <label>Создать папку<input maxLength={24} value={label} placeholder="Например, Работа" onChange={e=>setLabel(e.target.value)}/></label>
+              <button disabled={!label.trim()} onClick={()=>mark('folder','',label)}>Добавить чат в папку</button>
               {folders?.[current]&&<button onClick={()=>mark('folder')}>Убрать из папки</button>}
               {marks.pin&&<article><strong>Закреплено для меня</strong><p>{marks.pin.body}</p><button onClick={()=>mark('pin',marks.pin!.id)}>Открепить</button></article>}
               <h3>Избранное этого чата</h3>

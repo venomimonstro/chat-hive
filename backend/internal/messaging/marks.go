@@ -30,7 +30,7 @@ func (h *HTTPHandler) registerMarks(m *http.ServeMux, s *PostgresStore) {
 			w.WriteHeader(404)
 			return
 		}
-		if b.Action != "" && b.Action != "folder" {
+		if b.Action != "" && b.Action != "folder" && b.Action != "chat-pin" {
 			var valid bool
 			if uuid.Validate(b.Message) != nil || tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM messages WHERE chat_id=$1 AND id=$2 AND deleted_at IS NULL)", b.Chat, b.Message).Scan(&valid) != nil || !valid {
 				w.WriteHeader(404)
@@ -39,12 +39,18 @@ func (h *HTTPHandler) registerMarks(m *http.ServeMux, s *PostgresStore) {
 		}
 		switch b.Action {
 		case "":
+		case "chat-pin":
+			if b.Value != "yes" && b.Value != "no" {
+				w.WriteHeader(400)
+				return
+			}
+			_, e = tx.Exec(ctx, "UPDATE chat_members SET chat_pinned=$3 WHERE user_id=$1 AND chat_id=$2", a.UserID, b.Chat, b.Value == "yes")
 		case "folder":
 			_, e = tx.Exec(ctx, "UPDATE chat_members SET folder=$3 WHERE user_id=$1 AND chat_id=$2", a.UserID, b.Chat, strings.TrimSpace(b.Value))
 		case "pin":
 			_, e = tx.Exec(ctx, "UPDATE chat_members SET pinned_message=CASE WHEN pinned_message=$3 THEN NULL ELSE $3::uuid END WHERE user_id=$1 AND chat_id=$2", a.UserID, b.Chat, b.Message)
 		case "save":
-			_, e = tx.Exec(ctx, `WITH removed AS (DELETE FROM saved_messages WHERE user_id=$1 AND message_id=$2 RETURNING 1) INSERT INTO saved_messages SELECT $1,$2 WHERE NOT EXISTS(SELECT FROM removed)`, a.UserID, b.Message)
+			_, e = tx.Exec(ctx, `WITH removed AS (DELETE FROM saved_messages WHERE user_id=$1 AND message_id=$2 RETURNING 1) INSERT INTO saved_messages(user_id,message_id) SELECT $1,$2 WHERE NOT EXISTS(SELECT FROM removed)`, a.UserID, b.Message)
 		case "react":
 			if b.Value != "👍" && b.Value != "❤️" && b.Value != "😂" {
 				w.WriteHeader(400)
@@ -61,6 +67,7 @@ func (h *HTTPHandler) registerMarks(m *http.ServeMux, s *PostgresStore) {
 		}
 		var result json.RawMessage
 		e = tx.QueryRow(ctx, `SELECT json_build_object(
+ 'pinned',(SELECT json_agg(cm.chat_id) FROM chat_members cm WHERE cm.user_id=$1 AND cm.chat_pinned AND `+visibleMembership+`),
  'folders',(SELECT json_object_agg(cm.chat_id,cm.folder) FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.user_id=$1 AND cm.folder<>'' AND `+visibleMembership+`),
  'pin',(SELECT json_build_object('id',m.id,'body',m.body) FROM chat_members cm JOIN messages m ON m.id=cm.pinned_message WHERE cm.user_id=$1 AND cm.chat_id=$2 AND m.chat_id=$2 AND m.deleted_at IS NULL),
  'saved',(SELECT json_agg(x) FROM (SELECT m.id,m.body FROM saved_messages s JOIN messages m ON m.id=s.message_id WHERE s.user_id=$1 AND m.chat_id=$2 AND m.deleted_at IS NULL ORDER BY m.sequence DESC LIMIT 100)x),
