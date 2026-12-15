@@ -121,9 +121,13 @@ export function getAccessToken() {
   return memoryAccessToken;
 }
 
-let activeUser='';
+let activeUser = '';
+let accountEpoch = 0;
+export function currentAccountEpoch() { return accountEpoch; }
 export function setAccessToken(token: string | null, user='') {
-  activeUser=token?user:'';
+  const nextUser = token ? user : '';
+  if (activeUser !== nextUser || (!token && memoryAccessToken)) accountEpoch++;
+  activeUser = nextUser;
   if(!token){try{sessionStorage.removeItem("hive.photo.key");indexedDB.deleteDatabase("hive.photos")}catch{}}
   const changed = memoryAccessToken !== token;
   credentialGeneration += 1;
@@ -149,9 +153,14 @@ async function parseError(response: Response) {
 }
 
 export async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+  if (!path.startsWith('/api/v1/') || /[\\#\x00-\x1f]/.test(path) ||
+      /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path.split('?')[0])) {
+    throw new Error('Недопустимый адрес API');
+  }
+  const epoch = accountEpoch;
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (init.body && !(typeof FormData !== 'undefined' && init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const generation=credentialGeneration;
   const owner=activeUser;
@@ -162,12 +171,17 @@ export async function request(path: string, init: RequestInit = {}, retry = true
     ...init,
     signal: init.signal ?? (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined),
     headers,
-    credentials: 'include',
+    credentials: 'include', redirect: 'error',
     cache: 'no-store'
   });
 
+  if (access && epoch !== accountEpoch && response.status !== 401) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error('Сеанс изменился');
+  }
   if (response.status === 401 && retry && path !== '/api/v1/auth/refresh') {
     if(generation!==credentialGeneration){
+      if (epoch !== accountEpoch) return response;
       if(owner&&owner===activeUser&&getAccessToken())return request(path,init,false);
       return response;
     }
@@ -217,7 +231,7 @@ export function refreshSession(): Promise<SessionPayload | null> {
   const rotate = async (): Promise<SessionPayload | null> => {
     const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
-      method: 'POST', credentials: 'include', headers: { Accept: 'application/json' }, cache: 'no-store'
+      method: 'POST', credentials: 'include', redirect: 'error', headers: { Accept: 'application/json' }, cache: 'no-store'
     });
     // A different login/logout happened while this cookie rotation was
     // pending. Do not overwrite its local credentials with stale results.

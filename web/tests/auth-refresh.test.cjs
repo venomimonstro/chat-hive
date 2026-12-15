@@ -20,6 +20,7 @@ function createApp(fetchHandler, locks) {
     process: { env: { NEXT_PUBLIC_API_BASE_URL: '' } },
     fetch: fetchHandler,
     Headers: globalThis.Headers,
+    FormData: globalThis.FormData,
     navigator: locks ? { locks } : {},
     window: {
       sessionStorage: {
@@ -240,4 +241,50 @@ test('a stale group write cannot be retried under a new login', async () => {
   await assert.rejects(pending, /Требуется вход/);
   assert.equal(calls, 1);
   assert.equal(app.getAccessToken(), 'b');
+});
+
+test('private responses are discarded after switching accounts', async () => {
+  let finish;
+  const app = createApp(() => new Promise(resolve => { finish = resolve; }));
+  app.setAccessToken('a', 'alice');
+  const pending = app.request('/api/v1/me/profile');
+  app.setAccessToken('b', 'bob');
+  finish({ status: 200, ok: true });
+  await assert.rejects(pending, /Сеанс изменился/);
+});
+
+test('API destinations are scoped, non-cacheable and cannot redirect', async () => {
+  let calls = 0;
+  const app = createApp(async (_, init) => {
+    calls++;
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.cache, 'no-store');
+    return { status: 200 };
+  });
+  app.setAccessToken('a', 'alice');
+  for (const path of ['https://example.org/', '//example.org/', '/api/v1/../other']) {
+    await assert.rejects(app.request(path), /адрес API/);
+  }
+  await app.request('/api/v1/me/profile');
+  assert.equal(calls, 1);
+});
+
+test('image requests accept only media content and preserve multipart boundaries', async () => {
+  const calls = [];
+  const app = createApp(async (path, init) => {
+    calls.push({ path, init });
+    return new Response('{}');
+  });
+  app.setAccessToken('a', 'alice');
+  const media = {};
+  const code = ts.transpileModule(readFileSync(join(__dirname, '..', 'lib', 'media.ts'), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, { exports: media, require: () => app, FormData });
+  await assert.rejects(media.fetchMediaBlob('/api/v1/me/profile'), /адрес изображения/);
+  await media.fetchMediaBlob('/api/v1/media/a1/content');
+  await media.uploadImage(new File(['image'], 'photo.png', { type: 'image/png' }));
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].init.cache, 'no-store');
+  assert.equal(calls[1].init.headers.has('Content-Type'), false);
+  assert.ok(calls[1].init.body instanceof FormData);
 });

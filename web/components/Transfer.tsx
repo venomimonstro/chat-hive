@@ -1,8 +1,16 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {Voice} from './Voice';
 import {localPhoto} from '../lib/photoVault';
-import {request} from '../lib/api';
+import {request,currentAccountEpoch} from '../lib/api';
+
+function subscribeAccount(refresh:()=>void) {
+ window.addEventListener('chat:auth-changed',refresh);
+ return ()=>window.removeEventListener('chat:auth-changed',refresh);
+}
+function useAccountEpoch(){
+ return useSyncExternalStore(subscribeAccount,currentAccountEpoch,()=>0);
+}
 
 async function optimize(file:File){
  const image=await createImageBitmap(file);
@@ -16,7 +24,11 @@ async function optimize(file:File){
  }finally{image.close()}
 }
 
-export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>void;disabled:boolean}){
+export function Attach(props:{chat:string;onSend:(body:string)=>void;disabled:boolean}){
+ const epoch=useAccountEpoch();
+ return <BoundAttach key={epoch+':'+props.chat} {...props}/>;
+}
+function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>void;disabled:boolean}){
  const [file,set]=useState<File>(),[busy,wait]=useState(false),[error,warn]=useState('');
  const [menu,toggle]=useState(false),[progress,advance]=useState(0);
  const resume=useRef<{file:File;small:boolean;upload:string;offset:number;data:File}|undefined>(undefined);
@@ -30,6 +42,7 @@ export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=
  const photo=file&&/\.(jpe?g|png|webp)$/i.test(file.name);
  async function send(small:boolean){
  if(!file||busy)return;
+ const epoch=currentAccountEpoch();
  wait(true);warn('');
  try{
  if(file.size>24*1024*1024)throw Error();
@@ -43,7 +56,7 @@ export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=
  while(state.offset<data.size){
  const chunk=data.slice(state.offset,state.offset+524288);
  for(let attempt=0;;attempt++){
- if(!active.current)return;
+ if(!active.current||epoch!==currentAccountEpoch())return;
  try{
  const r=await request('/api/v1/chats/'+chat+'/files?upload='+upload+'&offset='+state.offset+'&total='+data.size,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:chunk,signal:AbortSignal.timeout(30000)});
  if(!r.ok)throw Error();
@@ -53,7 +66,7 @@ export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=
  state.offset+=chunk.size;advance(Math.floor(100*state.offset/data.size));
  }
  resume.current=undefined;
-  if(active.current){latest.current('file:'+id+'\n'+(voice?'Голосовое':photo?'Фото':'Документ')+' · '+data.name.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,'').slice(-150));set(undefined);toggle(false);advance(0)}
+  if(active.current&&epoch===currentAccountEpoch()){latest.current('file:'+id+'\n'+(voice?'Голосовое':photo?'Фото':'Документ')+' · '+data.name.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,'').slice(-150));set(undefined);toggle(false);advance(0)}
  }catch{warn('Не удалось загрузить. Проверьте сеть и размер файла.')}finally{wait(false)}
  }
  return <div><input hidden type="file" ref={input} accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.pptx,.txt,.csv" onChange={e=>{set(e.target.files?.[0]);warn('');e.target.value=''}}/>
@@ -67,7 +80,11 @@ export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=
  <p role="status">{busy?'Загрузка '+progress+'%':error}</p></div>}</div>
 }
 
-export function Content({chat,text,scope=""}:{chat:string;text:string;scope?:string}){
+export function Content(props:{chat:string;text:string;scope?:string}){
+ const epoch=useAccountEpoch();
+ return <BoundContent key={epoch+':'+JSON.stringify([props.scope,props.chat,props.text])} {...props}/>;
+}
+function BoundContent({chat,text,scope=""}:{chat:string;text:string;scope?:string}){
  const [url,set]=useState(''),[note,status]=useState('');
  const file=/^file:([a-f0-9-]{36})\n(Фото|Документ|Голосовое) · ([^\n]+)$/.exec(text);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url]);
@@ -84,16 +101,18 @@ export function Content({chat,text,scope=""}:{chat:string;text:string;scope?:str
  return part;
  })}</>;
  async function open(){
+ const epoch=currentAccountEpoch();
  status('Загрузка…');
  try{
  const key=scope+'|'+chat+'|'+file![1];
  const photo=file![2]==='Фото'&&scope;
  const cached=photo?await localPhoto(scope,key).catch(()=>undefined):undefined;
- if(cached&&alive.current){set(URL.createObjectURL(cached));status('');return}
+ if(!alive.current||epoch!==currentAccountEpoch())return;
+ if(cached){set(URL.createObjectURL(cached));status('');return}
  const r=await request('/api/v1/chats/'+chat+'/files/'+file![1],{signal:AbortSignal.timeout(90000)});
  if(!r.ok)throw Error();
  const blob=await r.blob();
- if(!alive.current)return;
+ if(!alive.current||epoch!==currentAccountEpoch())return;
  if(photo)void localPhoto(scope,key,blob).catch(()=>{});
  const audio=file![2]==='Голосовое';
  set(URL.createObjectURL(audio?blob.slice(0,blob.size,file![3].endsWith('.m4a')?'audio/mp4':file![3].endsWith('.ogg')?'audio/ogg':'audio/webm'):blob));status('');
