@@ -93,7 +93,7 @@ services:
       data:
     read_only: true
     tmpfs:
-      - /tmp:size=64m,mode=1770
+      - /tmp:size=520m,mode=0700,uid=65532,gid=65532
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 
@@ -110,7 +110,7 @@ services:
         ipv4_address: 172.31.238.4
     read_only: true
     tmpfs:
-      - /tmp:size=64m,mode=1770
+      - /tmp:size=64m,mode=0700,uid=1001,gid=1001
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 

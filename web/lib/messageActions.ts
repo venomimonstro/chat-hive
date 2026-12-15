@@ -1,8 +1,6 @@
 'use client';
 
-import { ChatMessage, getAccessToken, refreshSession } from './api';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
+import { ChatMessage, authenticatedRequest } from './api';
 
 export type ReactionSummary = {
   reaction: string;
@@ -13,22 +11,7 @@ export type ReactionSummary = {
 export type ReactionBatch = Record<string, ReactionSummary[]>;
 
 async function apiFetch(path: string, init: RequestInit = {}) {
-  let access = getAccessToken();
-  if (!access) access = (await refreshSession())?.access_token ?? null;
-  if (!access) throw new Error('Authentication required');
-
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  headers.set('Authorization', `Bearer ${access}`);
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-
-  let response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  if (response.status === 401) {
-    const refreshed = await refreshSession();
-    if (!refreshed) throw new Error('Authentication required');
-    headers.set('Authorization', `Bearer ${refreshed.access_token}`);
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  }
+  const response = await authenticatedRequest(path, init);
   return response;
 }
 

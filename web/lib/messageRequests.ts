@@ -1,8 +1,6 @@
 'use client';
 
-import { getAccessToken, refreshSession } from './api';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
+import { authenticatedRequest } from './api';
 
 export type MessageRequest = {
   chat_id: string;
@@ -16,19 +14,7 @@ export type MessageRequest = {
 };
 
 async function call(path: string, init: RequestInit = {}) {
-  let access = getAccessToken();
-  if (!access) access = (await refreshSession())?.access_token ?? null;
-  if (!access) throw new Error('Authentication required');
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  headers.set('Authorization', `Bearer ${access}`);
-  let response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  if (response.status === 401) {
-    const refreshed = await refreshSession();
-    if (!refreshed) throw new Error('Authentication required');
-    headers.set('Authorization', `Bearer ${refreshed.access_token}`);
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  }
+  const response = await authenticatedRequest(path, init);
   return response;
 }
 
@@ -41,5 +27,5 @@ export async function listMessageRequests(): Promise<MessageRequest[]> {
 
 export async function decideMessageRequest(chatId: string, accept: boolean) {
   const response = await call(`/api/v1/message-requests/${encodeURIComponent(chatId)}/${accept ? 'accept' : 'reject'}`, { method: 'POST' });
-  if (!response.ok && response.status !== 404) throw new Error('Не удалось обработать запрос');
+  if (!response.ok) throw new Error(response.status===404?'Запрос уже обработан или недоступен':'Не удалось обработать запрос');
 }

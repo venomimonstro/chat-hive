@@ -132,6 +132,11 @@ func main() {
 
 	realtimeHub := realtime.NewHub()
 	realtimeHTTP := realtime.NewHTTPHandler(identityService, realtimeHub, logger, cfg.WebOrigin)
+	realtimeHTTP.SetSessionCheck(func(ctx context.Context, user, sid string) bool {
+		var ok bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active')`, sid, user).Scan(&ok)
+		return err == nil && ok
+	})
 	adminHTTP.SetRuntimeSnapshot(func() admin.RuntimeSnapshot {
 		realtimeMetrics := realtimeHub.Metrics()
 		dbStats := pool.Stat()

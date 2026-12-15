@@ -187,6 +187,10 @@ func operationalFlagForRequest(r *http.Request) string {
 func corsMiddleware(allowedOrigin string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+		if origin != "" && allowedOrigin != "" && origin != allowedOrigin && r.Method != "GET" && r.Method != "HEAD" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "foreign origin"})
+			return
+		}
 		if origin != "" && origin == allowedOrigin {
 			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")

@@ -200,3 +200,44 @@ test('failed session request is not cached and succeeds on a retry', async () =>
   await Promise.resolve();
   assert.equal((await app.getCurrentSession()).user_id, 'healthy');
 });
+
+test('a rotated cookie from a different user never replays a write',async()=>{
+ let writes=0;
+ const app=createApp(async path=>{
+   if(path.endsWith('/refresh'))return {status:200,ok:true,json:async()=>({access_token:'b',user_id:'bob'})};
+   writes++;
+   return {status:401,ok:false};
+ });
+ app.setAccessToken('a','alice');
+ const result=await app.request('/api/v1/me/preferences',{method:'PUT',body:'{}'});
+ assert.equal(result.status,401);
+ assert.equal(writes,1);
+ assert.equal(app.getAccessToken(),null);
+});
+
+test('late 401 after logout cannot start another refresh',async()=>{
+ let finish,requests=0;
+ const app=createApp(()=>{requests++;return new Promise(resolve=>{finish=resolve})});
+ app.setAccessToken('a','alice');
+ const pending=app.request('/api/v1/me/preferences',{method:'PUT',body:'{}'});
+ app.setAccessToken(null);
+ finish({status:401,ok:false});
+ await pending;
+ assert.equal(requests,1);
+});
+
+test('a stale group write cannot be retried under a new login', async () => {
+  let finish;
+  let calls = 0;
+  const app = createApp(() => {
+    calls++;
+    return new Promise(resolve => { finish = resolve; });
+  });
+  app.setAccessToken('a', 'alice');
+  const pending = app.authenticatedRequest('/api/v1/groups/one', { method: 'DELETE' });
+  app.setAccessToken('b', 'bob');
+  finish({ status: 401, ok: false });
+  await assert.rejects(pending, /Требуется вход/);
+  assert.equal(calls, 1);
+  assert.equal(app.getAccessToken(), 'b');
+});

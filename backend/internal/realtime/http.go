@@ -23,6 +23,7 @@ const maxRealtimeConnectionAge = 5 * time.Minute
 
 type HTTPHandler struct {
 	guard         *authhttp.Guard
+	active        func(context.Context, string, string) bool
 	hub           *Hub
 	tickets       *TicketManager
 	logger        *slog.Logger
@@ -40,6 +41,17 @@ func NewHTTPHandler(auth *identity.Service, hub *Hub, logger *slog.Logger, allow
 		originPattern: pattern, originScheme: scheme}
 }
 
+func (h *HTTPHandler) SetSessionCheck(check func(context.Context, string, string) bool) {
+	h.active = check
+}
+func (h *HTTPHandler) valid(ctx context.Context, user, session string) bool {
+	if h.active == nil || user == "" || session == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return h.active(ctx, user, session)
+}
 func (h *HTTPHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/realtime/ticket", h.issueTicket)
 	mux.HandleFunc("GET /api/v1/realtime", h.connect)
@@ -50,7 +62,7 @@ func (h *HTTPHandler) issueTicket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ticket, expires, err := h.tickets.Issue(session.UserID)
+	ticket, expires, err := h.tickets.Issue(session.UserID + ":" + session.SessionID)
 	if err != nil {
 		h.logger.Error("realtime ticket issue failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Try again later")
@@ -79,8 +91,9 @@ func (h *HTTPHandler) connect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "invalid_origin", "Origin is not allowed")
 		return
 	}
-	userID, ok := h.tickets.Consume(strings.TrimSpace(r.URL.Query().Get("ticket")))
-	if !ok {
+	binding, ok := h.tickets.Consume(strings.TrimSpace(r.URL.Query().Get("ticket")))
+	userID, sid, bound := strings.Cut(binding, ":")
+	if !ok || !bound || !h.valid(r.Context(), userID, sid) {
 		writeError(w, http.StatusUnauthorized, "invalid_ticket", "Realtime ticket is invalid or expired")
 		return
 	}
@@ -121,7 +134,8 @@ func (h *HTTPHandler) connect(w http.ResponseWriter, r *http.Request) {
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
-		h.writeLoop(ctx, conn, client)
+		defer cancel()
+		h.writeLoop(ctx, conn, client, sid)
 	}()
 
 	for {
@@ -153,13 +167,19 @@ func (h *HTTPHandler) connect(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *HTTPHandler) writeLoop(ctx context.Context, conn *websocket.Conn, client *Client) {
+func (h *HTTPHandler) writeLoop(ctx context.Context, conn *websocket.Conn, client *Client, sid string) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ticker.C:
+			if !h.valid(ctx, client.UserID, sid) {
+				return
+			}
 		case event, ok := <-client.Send:
-			if !ok {
+			if !ok || (event.Type != "pong" && !h.valid(ctx, client.UserID, sid)) {
 				return
 			}
 			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -35,7 +35,9 @@ bash ops/migrations/verify-clean.sh
 info "checking production compose topology"
 command -v docker >/dev/null 2>&1 || fail "docker is required for production compose validation"
 [[ -s .env.production.example ]] || fail "missing .env.production.example"
-docker compose --env-file .env.production.example -f docker-compose.prod.yml config >/dev/null
+# Validate the example on a fresh checkout without reading real deployment secrets.
+sed 's/^      - \.env\.production$/      - .env.production.example/' docker-compose.prod.yml |
+  docker compose --env-file .env.production.example -f - config --quiet
 
 grep -q '^  caddy:' docker-compose.prod.yml || fail "production compose must define caddy ingress"
 grep -q '"80:80"' docker-compose.prod.yml || fail "caddy HTTP ingress is missing"
@@ -95,7 +97,7 @@ NODE
   info "auditing production dependency vulnerabilities"
   (cd web && npm audit --omit=dev --audit-level=high)
   info "running rotating-session concurrency regressions"
-  (cd web && node --test tests/auth-refresh.test.cjs tests/message-timeline.test.cjs tests/realtime-heartbeat.test.cjs tests/push-unsubscribe.test.cjs tests/outbox-retry.test.cjs tests/core-routes.test.cjs tests/language-cache.test.cjs tests/network-budget.test.cjs tests/chat-isolation.test.cjs tests/chat-race-guards.test.cjs tests/core-ux-contract.test.cjs)
+  (cd web && node --test tests/*.test.cjs)
   info "running frontend typecheck"
   (cd web && npm run typecheck)
   info "running frontend production build"

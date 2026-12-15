@@ -7,7 +7,7 @@ import { AuthenticatedImage } from '../../../components/AuthenticatedImage';
 import { Avatar, Button, Surface } from '../../../components/ui';
 import { getAccessToken, refreshSession } from '../../../lib/api';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 
 type MediaRef = { id: string; mime_type: string; width: number; height: number; url: string };
 type Post = {

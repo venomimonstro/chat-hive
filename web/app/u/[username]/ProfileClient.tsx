@@ -8,7 +8,7 @@ import {
   ensureDirectChat, getAccessToken, getPublicProfile, PublicProfile, refreshSession, setBlock, setFollow
 } from '../../../lib/api';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 
 type ProfilePost = {
   id: string;

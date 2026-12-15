@@ -8,7 +8,7 @@ import { AuthenticatedImage } from '../../components/AuthenticatedImage';
 import { Avatar, Surface } from '../../components/ui';
 import { getAccessToken, refreshSession } from '../../lib/api';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 
 type DiscoverMode = 'for-you' | 'following' | 'people';
 type FeedbackSignal = 'more_like_this' | 'not_interested' | 'hide';

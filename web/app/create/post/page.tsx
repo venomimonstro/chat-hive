@@ -7,7 +7,7 @@ import { Button } from '../../../components/ui';
 import { getAccessToken, refreshSession } from '../../../lib/api';
 import { MediaObject, uploadImage } from '../../../lib/media';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 type PostKind = 'thought' | 'photo' | 'post';
 type SelectedMedia = { object: MediaObject; preview: string };
 

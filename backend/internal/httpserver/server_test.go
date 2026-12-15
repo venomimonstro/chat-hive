@@ -241,3 +241,17 @@ func TestCoreLaunchMetadataIsExplicit(t *testing.T) {
 		t.Fatalf("core mode not reported: %d %s", result.Code, result.Body.String())
 	}
 }
+
+func TestForeignOriginWriteDenied(t *testing.T) {
+	s := New(testLogger())
+	s.SetAllowedOrigin("https://chat.example")
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		req := httptest.NewRequest(method, "/api/v1", nil)
+		req.Header.Set("Origin", "https://other.example")
+		res := httptest.NewRecorder()
+		s.Handler().ServeHTTP(res, req)
+		if res.Code != http.StatusForbidden {
+			t.Fatalf("%s got %d", method, res.Code)
+		}
+	}
+}

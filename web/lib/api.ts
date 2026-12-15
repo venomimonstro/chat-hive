@@ -121,7 +121,9 @@ export function getAccessToken() {
   return memoryAccessToken;
 }
 
-export function setAccessToken(token: string | null) {
+let activeUser='';
+export function setAccessToken(token: string | null, user='') {
+  activeUser=token?user:'';
   if(!token){try{sessionStorage.removeItem("hive.photo.key");indexedDB.deleteDatabase("hive.photos")}catch{}}
   const changed = memoryAccessToken !== token;
   credentialGeneration += 1;
@@ -151,6 +153,8 @@ export async function request(path: string, init: RequestInit = {}, retry = true
   headers.set('Accept', 'application/json');
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
+  const generation=credentialGeneration;
+  const owner=activeUser;
   const access = getAccessToken();
   if (access) headers.set('Authorization', `Bearer ${access}`);
 
@@ -163,9 +167,23 @@ export async function request(path: string, init: RequestInit = {}, retry = true
   });
 
   if (response.status === 401 && retry && path !== '/api/v1/auth/refresh') {
+    if(generation!==credentialGeneration){
+      if(owner&&owner===activeUser&&getAccessToken())return request(path,init,false);
+      return response;
+    }
     const refreshed = await refreshSession();
-    if (refreshed) return request(path, init, false);
+    if (refreshed && refreshed.access_token === getAccessToken()) return request(path, init, false);
   }
+  return response;
+}
+
+export async function authenticatedRequest(path: string, init: RequestInit = {}) {
+  if (!getAccessToken()) {
+    const session = await refreshSession();
+    if (!session || session.access_token !== getAccessToken()) throw new Error('Требуется вход');
+  }
+  const response = await request(path, init);
+  if (response.status === 401) throw new Error('Требуется вход');
   return response;
 }
 
@@ -178,7 +196,7 @@ export async function completeEmailLogin(token: string): Promise<SessionPayload>
   const response = await request('/api/v1/auth/email/complete', { method: 'POST', body: JSON.stringify({ token }) }, false);
   if (!response.ok) throw new Error(await parseError(response));
   const payload = await response.json() as SessionPayload;
-  setAccessToken(payload.access_token);
+  setAccessToken(payload.access_token,payload.user_id);
   return payload;
 }
 
@@ -213,7 +231,13 @@ export function refreshSession(): Promise<SessionPayload | null> {
     if (!response.ok) throw new Error('Сервис авторизации временно недоступен');
     const payload = await response.json() as SessionPayload;
     if (credentialGeneration !== expectedGeneration) return null;
-    setAccessToken(payload.access_token);
+    if(activeUser && activeUser!==payload.user_id){
+      // A different account owns the shared cookie. Never replay this tab's writes.
+      setAccessToken(null);
+      if(typeof window!=='undefined'&&window.location)window.location.replace('/');
+      return null;
+    }
+    setAccessToken(payload.access_token,payload.user_id);
     return payload;
   };
   // Refresh cookies rotate on every request. An in-memory promise protects
@@ -430,7 +454,8 @@ export async function requestCall(phone: string): Promise<string> {
 export async function confirmCall(challenge: string, code: string) {
   const res = await request('/api/v1/auth/phone/complete', {method:'POST',body:JSON.stringify({challenge,code})}, false);
   if (!res.ok) throw new Error(await parseError(res));
-  setAccessToken((await res.json()).access_token);
+  const session=await res.json();
+  setAccessToken(session.access_token,session.user_id);
 }
 
 export async function chatTool<T>(path:string, body?:object, method=body?'POST':'GET'):Promise<T>{

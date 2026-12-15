@@ -64,6 +64,7 @@ func (s *SMTPMagicLinkSender) SendNotification(ctx context.Context, email, title
 	if err != nil || addr.Address != email || strings.ContainsAny(email+title, "\r\n") {
 		return fmt.Errorf("invalid mail headers")
 	}
+	deadline := time.Now().Add(12 * time.Second) // Stay within the API write timeout, including dial time.
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", s.config.Addr)
 	if err != nil {
@@ -71,7 +72,7 @@ func (s *SMTPMagicLinkSender) SendNotification(ctx context.Context, email, title
 	}
 	defer conn.Close()
 
-	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	_ = conn.SetDeadline(deadline)
 	client, err := smtp.NewClient(conn, s.host)
 	if err != nil {
 		return fmt.Errorf("SMTP client: %w", err)

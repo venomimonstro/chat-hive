@@ -1,23 +1,9 @@
 'use client';
 
-import { getAccessToken, refreshSession, setAccessToken } from './api';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080';
+import { authenticatedRequest, setAccessToken } from './api';
 
 async function authorized(path: string, init: RequestInit = {}) {
-  let token = getAccessToken();
-  if (!token) token = (await refreshSession())?.access_token ?? null;
-  if (!token) throw new Error('Требуется вход');
-  const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${token}`);
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-  let response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  if (response.status === 401) {
-    const refreshed = await refreshSession();
-    if (!refreshed) throw new Error('Требуется вход');
-    headers.set('Authorization', `Bearer ${refreshed.access_token}`);
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  }
+  const response = await authenticatedRequest(path, init);
   return response;
 }
 
