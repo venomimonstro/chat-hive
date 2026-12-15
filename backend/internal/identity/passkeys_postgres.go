@@ -218,6 +218,8 @@ func (s *PostgresStore) ListPasskeyInfo(ctx context.Context, userID string) ([]P
 	return items, rows.Err()
 }
 
+var ErrLastAdminKey = errors.New("last admin passkey")
+
 func (s *PostgresStore) DeletePasskeyCredential(ctx context.Context, userID, encodedCredentialID string) error {
 	encodedCredentialID = strings.TrimSpace(encodedCredentialID)
 	if encodedCredentialID == "" || len(encodedCredentialID) > 2048 {
@@ -233,8 +235,19 @@ func (s *PostgresStore) DeletePasskeyCredential(ctx context.Context, userID, enc
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if _, err := tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", userID); err != nil {
+		return err
+	}
+	var protected bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM admin_users WHERE user_id=$1 AND status='active')
+ AND NOT EXISTS(SELECT FROM passkey_credentials WHERE user_id=$1 AND credential_id<>$2)`, userID, credentialID).Scan(&protected); err != nil {
+		return err
+	}
+	if protected {
+		return ErrLastAdminKey
+	}
 	result, err := tx.Exec(ctx, `
-		DELETE FROM passkey_credentials
+  DELETE FROM passkey_credentials
 		WHERE credential_id=$1 AND user_id=$2::uuid`, credentialID, userID)
 	if err != nil {
 		return err
@@ -261,7 +274,6 @@ func (s *PostgresStore) IsPrivilegedPasskeyAccount(ctx context.Context, userID s
 			JOIN admin_user_roles ar ON ar.user_id=au.user_id
 			WHERE au.user_id=$1::uuid
 			  AND au.status='active'
-			  AND ar.role IN ('owner','security')
 		)`, userID).Scan(&privileged)
 	return privileged, err
 }

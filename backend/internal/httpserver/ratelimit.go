@@ -2,8 +2,10 @@ package httpserver
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,18 +22,20 @@ const maxTrackedClientBuckets = 50_000
 
 type RateLimiter struct {
 	mu         sync.Mutex
+	writers    chan struct{}
 	buckets    map[string]*rateBucket
 	lastReport map[string]time.Time
 	lastSweep  time.Time
 }
 
 type SecurityEventSink interface {
-	RateLimitExceeded(ctx context.Context, sourceIP, bucket, method, path string, retryAfter int) error
+	RecordBoundary(ctx context.Context, sourceIP, bucket, method string, status, retryAfter int) error
 }
 
 func NewRateLimiter() *RateLimiter {
 	now := time.Now()
 	return &RateLimiter{
+		writers:    make(chan struct{}, 8),
 		buckets:    make(map[string]*rateBucket),
 		lastReport: make(map[string]time.Time),
 		lastSweep:  now,
@@ -120,9 +124,11 @@ func rateLimitMiddleware(limiter *RateLimiter, sink SecurityEventSink, resolveCl
 			rate, burst, bucketName = 0.1, 6, "contacts"
 		case strings.HasSuffix(r.URL.Path, "/search"):
 			rate, burst, bucketName = 1, 5, "history-search"
-		case r.URL.Path == "/api/v1/auth/email/start":
+		case strings.HasPrefix(r.URL.Path, "/api/v1/admin/"):
+			rate, burst, bucketName = 5, 30, "admin"
+		case r.URL.Path == "/api/v1/auth/email/start" || r.URL.Path == "/api/v1/auth/phone/start" || r.URL.Path == "/api/v1/auth/yandex/start":
 			// Preserve strict anti-enumeration / SMTP abuse rate limits.
-			rate, burst, bucketName = 0.5, 8, "auth-start"
+			rate, burst, bucketName = 1.0/15, 8, "auth-start"
 		case r.URL.Path == "/api/v1/auth/refresh" || r.URL.Path == "/api/v1/auth/session":
 			// Frequent session reads and refreshes from users behind one
 			// office NAT must not exhaust the login-attempt budget.
@@ -138,22 +144,33 @@ func rateLimitMiddleware(limiter *RateLimiter, sink SecurityEventSink, resolveCl
 		case r.URL.Path == "/api/v1/growth/events" && r.Method == http.MethodPost:
 			rate, burst, bucketName = 1, 10, "growth"
 		}
-		key := bucketName + ":" + ip
+		source := ip
+		if addr, err := netip.ParseAddr(ip); err == nil {
+			addr = addr.Unmap()
+			source = addr.String()
+			if addr.Is6() && strings.HasPrefix(bucketName, "auth-") && bucketName != "auth-session" {
+				source = netip.PrefixFrom(addr, 64).Masked().String()
+			}
+		}
+		key := bucketName + ":" + source
 		allowed, retryAfter := limiter.Allow(key, rate, burst)
 		if !allowed {
-			if sink != nil && limiter.ShouldReport(key, time.Minute) {
-				sourceIP := ip
-				if sourceIP == "unknown" {
-					sourceIP = ""
-				}
-				go func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-					defer cancel()
-					_ = sink.RateLimitExceeded(ctx, sourceIP, bucketName, r.Method, r.URL.Path, retryAfter)
-				}()
-			}
+			limiter.report(sink, key, ip, bucketName, r.Method, 429, retryAfter)
 			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]string{"code": "rate_limited", "message": "Too many requests"}})
+			return
+		}
+		if bucketName == "admin" || bucketName == "auth-login" || bucketName == "auth-start" || strings.HasPrefix(r.URL.Path, "/api/v1/chats/") || strings.HasPrefix(r.URL.Path, "/api/v1/messages/") {
+			wrapped := &statusWriter{ResponseWriter: w}
+			next.ServeHTTP(wrapped, r)
+			code := wrapped.status
+			if code == 401 || code == 403 || code == 404 || code == 429 {
+				scope := bucketName
+				if scope != "admin" && scope != "auth-login" && scope != "auth-start" {
+					scope = "chat"
+				}
+				limiter.report(sink, scope+":"+source, ip, scope, r.Method, code, 0)
+			}
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -169,4 +186,33 @@ func remoteIP(r *http.Request) string {
 		return parsed.String()
 	}
 	return "unknown"
+}
+
+// Keep database logging bounded and independent of request cancellation.
+// Only fixed scopes and methods are stored, never paths, credentials or message bodies.
+func (l *RateLimiter) report(s SecurityEventSink, key, ip, scope, method string, status, retry int) {
+	if s == nil || !l.ShouldReport(key+":"+strconv.Itoa(status), time.Minute) {
+		return
+	}
+	if net.ParseIP(ip) == nil {
+		ip = ""
+	}
+	switch method {
+	case "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD":
+	default:
+		method = "OTHER"
+	}
+	select {
+	case l.writers <- struct{}{}:
+	default:
+		return
+	}
+	go func() {
+		defer func() { <-l.writers }()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := s.RecordBoundary(ctx, ip, scope, method, status, retry); err != nil {
+			slog.Warn("security event write failed", "scope", scope, "status", status)
+		}
+	}()
 }

@@ -82,10 +82,43 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	}
 	search("0", 0)
 	exec("INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2)", chat, me)
+	search("0", 0)
+	exec("INSERT INTO direct_chat_pairs(chat_id,user_low,user_high) VALUES($1,least($2::uuid,$3::uuid),greatest($2::uuid,$3::uuid))", chat, me, other)
+	exec("UPDATE direct_chat_pairs SET request_state='pending', requested_by=$2 WHERE chat_id=$1", chat, other)
+	search("0", 0)
+	store := NewPostgresStore(db)
+	if _, err := store.ListMessages(ctx, me, chat, 0, 20); err != ErrChatNotFound {
+		t.Fatalf("pending recipient: %v", err)
+	}
+	exec("UPDATE direct_chat_pairs SET requested_by=$2 WHERE chat_id=$1", chat, me)
+	search("0", 25)
+	exec("UPDATE direct_chat_pairs SET request_state='rejected' WHERE chat_id=$1", chat)
+	search("0", 0)
+	exec("UPDATE direct_chat_pairs SET request_state='accepted' WHERE chat_id=$1", chat)
 	search("0", 25)
 	search("2", 1)
 	var marked string
 	if err := db.QueryRow(ctx, "SELECT id::text FROM messages WHERE chat_id=$1 LIMIT 1", chat).Scan(&marked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ListMessages(ctx, me, chat, 0, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetReaction(ctx, me, marked, "👍", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ListReactions(ctx, me, marked); err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE direct_chat_pairs SET request_state='rejected' WHERE chat_id=$1", chat)
+	if _, err := store.ListReactions(ctx, me, marked); err != ErrMessageNotFound {
+		t.Fatalf("rejected: %v", err)
+	}
+	if result, err := store.ListReactionBatch(ctx, me, []string{marked}); err != nil || len(result[marked]) != 0 {
+		t.Fatalf("batch: %v %v", result, err)
+	}
+	exec("UPDATE direct_chat_pairs SET request_state='accepted' WHERE chat_id=$1", chat)
+	if err := store.SetReaction(ctx, me, marked, "👍", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, action := range []string{"folder", "pin", "save", "react"} {
@@ -96,7 +129,7 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 			t.Fatal("marks missing")
 		}
 	}
-	exec("INSERT INTO direct_chat_pairs(chat_id,user_low,user_high) VALUES($1,least($2::uuid,$3::uuid),greatest($2::uuid,$3::uuid))", chat, me, other)
+
 	path := "chats/" + chat + "/files"
 	call(b, "POST", path, "sample", 404)
 	parts := path + "?upload=" + uuid.NewString() + "&total=6&offset="

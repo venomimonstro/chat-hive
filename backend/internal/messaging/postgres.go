@@ -139,7 +139,7 @@ func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int,
 		LEFT JOIN LATERAL (SELECT m.* FROM messages m WHERE m.chat_id=c.id ORDER BY m.sequence DESC LIMIT 1) lm ON TRUE
 		WHERE cm.user_id=$1::uuid AND cm.left_at IS NULL
           AND (NOT $4::boolean OR (c.kind='direct' OR (SELECT enabled FROM group_policy)))
-		  AND (c.kind<>'direct' OR d.request_state='accepted' OR d.requested_by=$1::uuid)
+		  AND ` + visibleMembership + `
 		  AND (NULLIF($2,'') IS NULL OR c.updated_at < NULLIF($2,'')::timestamptz)
 		ORDER BY c.updated_at DESC, c.id DESC
 		LIMIT $3`
@@ -170,6 +170,15 @@ func (s *PostgresStore) ListChats(ctx context.Context, userID string, limit int,
 	return items, rows.Err()
 }
 
+// Apply inside each query. cm must be the requesting user's membership.
+const visibleMembership = `cm.left_at IS NULL AND EXISTS (
+ SELECT FROM chats visible_chat WHERE visible_chat.id=cm.chat_id AND (
+ (visible_chat.kind='direct' AND EXISTS (
+   SELECT FROM direct_chat_pairs pair WHERE pair.chat_id=cm.chat_id
+   AND cm.user_id IN (pair.user_low,pair.user_high)
+   AND (pair.request_state='accepted' OR (pair.request_state='pending' AND pair.requested_by=cm.user_id))))
+ OR (visible_chat.kind='group' AND (SELECT enabled FROM group_policy))))`
+
 func (s *PostgresStore) ListMessages(ctx context.Context, userID, chatID string, beforeSequence int64, limit int) ([]Message, error) {
 	if ok, err := s.isActiveMember(ctx, userID, chatID); err != nil {
 		return nil, err
@@ -180,7 +189,7 @@ func (s *PostgresStore) ListMessages(ctx context.Context, userID, chatID string,
 		SELECT id::text, chat_id::text, COALESCE(sender_id::text,''), client_message_id::text,
 		       sequence, type, body, reply_to_id::text, created_at, edited_at, deleted_at
 		FROM messages
-		WHERE chat_id=$1::uuid AND EXISTS(SELECT FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.chat_id=$1 AND cm.user_id=$4 AND cm.left_at IS NULL AND (c.kind='direct' OR (SELECT enabled FROM group_policy))) AND ($2=0 OR sequence<$2)
+		WHERE chat_id=$1::uuid AND EXISTS(SELECT FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.chat_id=$1 AND cm.user_id=$4 AND ` + visibleMembership + `) AND ($2=0 OR sequence<$2)
 		ORDER BY sequence DESC LIMIT $3`
 	rows, err := s.pool.Query(ctx, query, chatID, beforeSequence, limit, userID)
 	if err != nil {
@@ -292,7 +301,7 @@ func (s *PostgresStore) SendText(ctx context.Context, input SendInput) (Message,
 }
 
 func (s *PostgresStore) EditMessage(ctx context.Context, userID, messageID, body string) (Message, error) {
-	const query = `UPDATE messages m SET body=$3,edited_at=now() FROM chat_members cm WHERE m.id=$1::uuid AND m.sender_id=$2::uuid AND m.deleted_at IS NULL AND cm.chat_id=m.chat_id AND cm.user_id=$2::uuid AND cm.left_at IS NULL
+	const query = `UPDATE messages m SET body=$3,edited_at=now() FROM chat_members cm WHERE m.id=$1::uuid AND m.sender_id=$2::uuid AND m.deleted_at IS NULL AND cm.chat_id=m.chat_id AND cm.user_id=$2::uuid AND ` + visibleMembership + `
         AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM chats c WHERE c.id=m.chat_id AND (c.kind='direct' OR (SELECT enabled FROM group_policy)))) RETURNING m.id::text,m.chat_id::text,COALESCE(m.sender_id::text,''),m.client_message_id::text,m.sequence,m.type,m.body,m.reply_to_id::text,m.created_at,m.edited_at,m.deleted_at`
 	message, err := scanMessage(s.pool.QueryRow(ctx, query, messageID, userID, body, s.coreOnly))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -302,7 +311,7 @@ func (s *PostgresStore) EditMessage(ctx context.Context, userID, messageID, body
 }
 
 func (s *PostgresStore) DeleteMessage(ctx context.Context, userID, messageID string) error {
-	const query = `UPDATE messages m SET body='',deleted_at=now() FROM chat_members cm WHERE m.id=$1::uuid AND m.sender_id=$2::uuid AND m.deleted_at IS NULL AND cm.chat_id=m.chat_id AND cm.user_id=$2::uuid AND cm.left_at IS NULL
+	const query = `UPDATE messages m SET body='',deleted_at=now() FROM chat_members cm WHERE m.id=$1::uuid AND m.sender_id=$2::uuid AND m.deleted_at IS NULL AND cm.chat_id=m.chat_id AND cm.user_id=$2::uuid AND ` + visibleMembership + `
         AND (NOT $3::boolean OR EXISTS(SELECT 1 FROM chats c WHERE c.id=m.chat_id AND (c.kind='direct' OR (SELECT enabled FROM group_policy))))`
 	result, err := s.pool.Exec(ctx, query, messageID, userID, s.coreOnly)
 	if err != nil {
@@ -321,7 +330,7 @@ func (s *PostgresStore) SetReaction(ctx context.Context, userID, messageID, reac
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var member bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN chat_members cm ON cm.chat_id=m.chat_id WHERE m.id=$1::uuid AND m.deleted_at IS NULL AND cm.user_id=$2::uuid AND cm.left_at IS NULL)`, messageID, userID).Scan(&member); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN chat_members cm ON cm.chat_id=m.chat_id WHERE m.id=$1::uuid AND m.deleted_at IS NULL AND cm.user_id=$2::uuid AND `+visibleMembership+`)`, messageID, userID).Scan(&member); err != nil {
 		return err
 	}
 	if !member {
@@ -340,13 +349,13 @@ func (s *PostgresStore) SetReaction(ctx context.Context, userID, messageID, reac
 
 func (s *PostgresStore) ListReactions(ctx context.Context, userID, messageID string) ([]ReactionSummary, error) {
 	var member bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN chat_members cm ON cm.chat_id=m.chat_id WHERE m.id=$1::uuid AND m.deleted_at IS NULL AND cm.user_id=$2::uuid AND cm.left_at IS NULL)`, messageID, userID).Scan(&member); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN chat_members cm ON cm.chat_id=m.chat_id WHERE m.id=$1::uuid AND m.deleted_at IS NULL AND cm.user_id=$2::uuid AND `+visibleMembership+`)`, messageID, userID).Scan(&member); err != nil {
 		return nil, err
 	}
 	if !member {
 		return nil, ErrMessageNotFound
 	}
-	rows, err := s.pool.Query(ctx, `SELECT reaction,count(*)::bigint,bool_or(user_id=$2::uuid) FROM message_reactions WHERE message_id=$1::uuid GROUP BY reaction ORDER BY count(*) DESC,reaction ASC`, messageID, userID)
+	rows, err := s.pool.Query(ctx, `SELECT reaction,count(*)::bigint,bool_or(user_id=$2::uuid) FROM message_reactions WHERE message_id=$1::uuid AND EXISTS (SELECT FROM messages m JOIN chat_members cm ON cm.chat_id=m.chat_id WHERE m.id=$1 AND m.deleted_at IS NULL AND cm.user_id=$2 AND `+visibleMembership+`) GROUP BY reaction ORDER BY count(*) DESC,reaction ASC`, messageID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +372,7 @@ func (s *PostgresStore) ListReactions(ctx context.Context, userID, messageID str
 }
 
 func (s *PostgresStore) MarkRead(ctx context.Context, userID, chatID string, sequence int64) error {
-	const query = `UPDATE chat_members cm SET last_read_sequence=GREATEST(cm.last_read_sequence,LEAST($3,c.next_sequence-1)) FROM chats c WHERE cm.chat_id=c.id AND cm.chat_id=$1::uuid AND cm.user_id=$2::uuid AND cm.left_at IS NULL
+	const query = `UPDATE chat_members cm SET last_read_sequence=GREATEST(cm.last_read_sequence,LEAST($3,c.next_sequence-1)) FROM chats c WHERE cm.chat_id=c.id AND cm.chat_id=$1::uuid AND cm.user_id=$2::uuid AND ` + visibleMembership + `
         AND (NOT $4::boolean OR (c.kind='direct' OR (SELECT enabled FROM group_policy)))`
 	result, err := s.pool.Exec(ctx, query, chatID, userID, sequence, s.coreOnly)
 	if err != nil {
@@ -379,8 +388,7 @@ func (s *PostgresStore) isActiveMember(ctx context.Context, userID, chatID strin
 	var member bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chat_members cm
         JOIN chats c ON c.id=cm.chat_id
-        WHERE cm.chat_id=$1::uuid AND cm.user_id=$2::uuid AND cm.left_at IS NULL
-          AND (NOT $3::boolean OR (c.kind='direct' OR (SELECT enabled FROM group_policy))))`, chatID, userID, s.coreOnly).Scan(&member); err != nil {
+        WHERE cm.chat_id=$1::uuid AND cm.user_id=$2::uuid AND `+visibleMembership+`)`, chatID, userID).Scan(&member); err != nil {
 		return false, err
 	}
 	return member, nil

@@ -7,7 +7,7 @@ func (s *PostgresStore) ListReactionBatch(ctx context.Context, userID string, me
 		SELECT mr.message_id::text,mr.reaction,count(*)::bigint,bool_or(mr.user_id=$1::uuid)
 		FROM message_reactions mr
 		JOIN messages m ON m.id=mr.message_id AND m.deleted_at IS NULL
-		JOIN chat_members cm ON cm.chat_id=m.chat_id AND cm.user_id=$1::uuid AND cm.left_at IS NULL
+		JOIN chat_members cm ON cm.chat_id=m.chat_id AND cm.user_id=$1::uuid AND `+visibleMembership+`
 		WHERE mr.message_id::text=ANY($2::text[])
 		GROUP BY mr.message_id,mr.reaction
 		ORDER BY mr.message_id,count(*) DESC,mr.reaction ASC`, userID, messageIDs)

@@ -101,7 +101,10 @@ func main() {
 		fatal("lookup account: " + err.Error())
 	}
 
-	if role == "owner" || role == "security" {
+	if _, err := tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", userID); err != nil {
+		fatal("lock account: " + err.Error())
+	}
+	{
 		var passkeys int
 		if err := tx.QueryRow(ctx, `
 			SELECT count(*) FROM passkey_credentials WHERE user_id=$1::uuid`, userID).Scan(&passkeys); err != nil {
@@ -111,7 +114,7 @@ func main() {
 			if *first {
 				os.Exit(3)
 			}
-			fatal("owner/security role requires at least one existing passkey")
+			fatal("admin role requires at least one existing passkey")
 		}
 	}
 

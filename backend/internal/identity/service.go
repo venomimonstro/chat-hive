@@ -116,14 +116,16 @@ func (s *Service) startEmail(ctx context.Context, email, requestIP, method strin
 	}
 
 	now := s.now()
-	count, err := s.store.CountRecentChallenges(ctx, normalized, requestIP, now.Add(-s.attemptWindow))
-	if err != nil {
-		return fmt.Errorf("count recent challenges: %w", err)
-	}
-	if count >= s.attemptLimit {
-		return ErrRateLimited
-	}
+	if _, postgres := s.store.(*PostgresStore); !postgres {
+		count, err := s.store.CountRecentChallenges(ctx, normalized, requestIP, now.Add(-s.attemptWindow))
+		if err != nil {
+			return fmt.Errorf("count recent challenges: %w", err)
+		}
+		if count >= s.attemptLimit {
+			return ErrRateLimited
+		}
 
+	}
 	rawToken, tokenHash, err := newToken()
 	if err != nil {
 		return fmt.Errorf("generate login token: %w", err)
@@ -142,7 +144,12 @@ func (s *Service) startEmail(ctx context.Context, email, requestIP, method strin
 			tokenHash = hashToken(rawToken)
 		}
 	}
-	if err := s.store.CreateLoginChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL)); err != nil {
+	if db, ok := s.store.(*PostgresStore); ok {
+		err = db.reserveChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL), now.Add(-s.attemptWindow), s.attemptLimit)
+	} else {
+		err = s.store.CreateLoginChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL))
+	}
+	if err != nil {
 		return fmt.Errorf("persist login challenge: %w", err)
 	}
 	if err := s.sender.SendMagicLink(ctx, normalized, rawToken); err != nil {

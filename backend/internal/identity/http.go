@@ -190,6 +190,10 @@ func (h *HTTPHandler) deletePasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	err := h.passkeys.DeleteCredential(r.Context(), session.UserID, r.PathValue("credential_id"))
 	if err != nil {
+		if errors.Is(err, ErrLastAdminKey) {
+			writeAPIError(w, 409, "last_admin_key", "Сначала добавьте резервный ключ доступа")
+			return
+		}
 		if errors.Is(err, ErrPasskeyUnavailable) {
 			writeAPIError(w, http.StatusNotFound, "passkey_not_found", "Passkey not found")
 			return

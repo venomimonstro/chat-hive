@@ -26,7 +26,7 @@ func (h *HTTPHandler) registerMarks(m *http.ServeMux, s *PostgresStore) {
 		}
 		defer tx.Rollback(ctx)
 		var pin string
-		if tx.QueryRow(ctx, `SELECT coalesce(cm.pinned_message::text,'') FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.user_id=$1 AND cm.chat_id=$2 AND cm.left_at IS NULL AND (c.kind='direct' OR (SELECT enabled FROM group_policy)) FOR UPDATE OF cm`, a.UserID, b.Chat).Scan(&pin) != nil {
+		if tx.QueryRow(ctx, `SELECT coalesce(cm.pinned_message::text,'') FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.user_id=$1 AND cm.chat_id=$2 AND `+visibleMembership+` FOR UPDATE OF cm`, a.UserID, b.Chat).Scan(&pin) != nil {
 			w.WriteHeader(404)
 			return
 		}
@@ -61,7 +61,7 @@ func (h *HTTPHandler) registerMarks(m *http.ServeMux, s *PostgresStore) {
 		}
 		var result json.RawMessage
 		e = tx.QueryRow(ctx, `SELECT json_build_object(
- 'folders',(SELECT json_object_agg(cm.chat_id,cm.folder) FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.user_id=$1 AND cm.left_at IS NULL AND cm.folder<>'' AND (c.kind='direct' OR (SELECT enabled FROM group_policy))),
+ 'folders',(SELECT json_object_agg(cm.chat_id,cm.folder) FROM chat_members cm JOIN chats c ON c.id=cm.chat_id WHERE cm.user_id=$1 AND cm.folder<>'' AND `+visibleMembership+`),
  'pin',(SELECT json_build_object('id',m.id,'body',m.body) FROM chat_members cm JOIN messages m ON m.id=cm.pinned_message WHERE cm.user_id=$1 AND cm.chat_id=$2 AND m.chat_id=$2 AND m.deleted_at IS NULL),
  'saved',(SELECT json_agg(x) FROM (SELECT m.id,m.body FROM saved_messages s JOIN messages m ON m.id=s.message_id WHERE s.user_id=$1 AND m.chat_id=$2 AND m.deleted_at IS NULL ORDER BY m.sequence DESC LIMIT 100)x),
  'reactions',(SELECT json_agg(x) FROM (SELECT m.id,r.reaction,count(*) AS n,bool_or(r.user_id=$1) AS mine FROM messages m JOIN message_reactions r ON r.message_id=m.id WHERE m.chat_id=$2 AND m.deleted_at IS NULL GROUP BY m.id,r.reaction ORDER BY m.sequence DESC LIMIT 150)x))`, a.UserID, b.Chat).Scan(&result)

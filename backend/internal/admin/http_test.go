@@ -16,8 +16,8 @@ func TestRequiresPasskeyStepUp(t *testing.T) {
 		{name: "owner email", roles: []string{"owner"}, method: "email", requires: true},
 		{name: "security yandex", roles: []string{"security"}, method: "yandex", requires: true},
 		{name: "owner passkey", roles: []string{"owner"}, method: "passkey", requires: false},
-		{name: "moderator email", roles: []string{"moderator"}, method: "email", requires: false},
-		{name: "system admin email", roles: []string{"system_admin"}, method: "email", requires: false},
+		{name: "moderator email", roles: []string{"moderator"}, method: "email", requires: true},
+		{name: "system admin email", roles: []string{"system_admin"}, method: "email", requires: true},
 		{name: "mixed owner role", roles: []string{"moderator", "owner"}, method: "legacy", requires: true},
 	}
 	for _, tc := range tests {

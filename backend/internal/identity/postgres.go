@@ -39,6 +39,36 @@ func (s *PostgresStore) CreateLoginChallenge(ctx context.Context, email string, 
 	return err
 }
 
+// Serialize by destination and source across all API replicas. Always acquire
+// the email lock first, then the IP lock in a separate namespace.
+func (s *PostgresStore) reserveChallenge(ctx context.Context, email string, hash []byte, ip string, expires, since time.Time, limit int) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7311,hashtext($1))`, email); err != nil {
+		return err
+	}
+	if ip != "" {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7312,hashtext(host($1::text::inet)))`, ip); err != nil {
+			return err
+		}
+	}
+	var count int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM login_challenges
+ WHERE created_at >= $3 AND (email_normalized=$1 OR request_ip=NULLIF($2::text,'')::inet) LIMIT $4) recent`, email, ip, since, limit).Scan(&count); err != nil {
+		return err
+	}
+	if count >= limit {
+		return ErrRateLimited
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO login_challenges(email_normalized,token_hash,request_ip,expires_at) VALUES($1,$2,NULLIF($3::text,'')::inet,$4)`, email, hash, ip, expires); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []byte, now time.Time) (string, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
