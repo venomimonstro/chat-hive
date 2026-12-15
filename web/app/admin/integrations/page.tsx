@@ -46,9 +46,10 @@ export default function Integrations(){
   }
   return <main className="adminShell">
     <AdminNav roles={settings?['owner']:[]}/>
+    <section className="adminContent">
     {rooms!==undefined&&<section className="uiSurface smsPanel"><h2>Групповые чаты</h2><label><input type="checkbox" checked={rooms} onChange={e=>groups(e.target.checked)}/> Разрешить группы</label><p>При отключении история сохраняется. Доступ к группам и приглашениям приостанавливается.</p></section>}
     {code!==undefined&&<section><h2>Вход и регистрация по почте</h2><label>По умолчанию <select value={code?'code':'link'} onChange={e=>mail(e.target.value==='code')}><option value="link">Одноразовая ссылка</option><option value="code">Код из письма</option></select></label></section>}
-    <section className="adminContent">
+
       <header className="adminHeader"><div><span>ВХОД И РЕГИСТРАЦИЯ</span><h1>Интеграции</h1></div></header>
       {error && <p role="alert" className="adminError">{error}</p>}
       {!settings&&!error && <p>Загружаем настройки…</p>}

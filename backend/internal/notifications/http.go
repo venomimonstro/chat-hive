@@ -84,7 +84,11 @@ func (h *HTTPHandler) subscribePush(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
-	if err := h.service.SubscribePush(r.Context(), PushSubscriptionInput{UserID: session.UserID, Endpoint: body.Endpoint, P256DH: body.Keys.P256DH, Auth: body.Keys.Auth, UserAgent: r.UserAgent()}); err != nil {
+	if !supported(body.Endpoint) || !validKeys(body.Keys.P256DH, body.Keys.Auth) {
+		w.WriteHeader(400)
+		return
+	}
+	if err := h.service.SubscribePush(r.Context(), PushSubscriptionInput{SessionID: session.SessionID, UserID: session.UserID, Endpoint: body.Endpoint, P256DH: body.Keys.P256DH, Auth: body.Keys.Auth, UserAgent: r.UserAgent()}); err != nil {
 		h.domain(w, err)
 		return
 	}

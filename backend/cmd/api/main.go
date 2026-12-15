@@ -192,8 +192,10 @@ func main() {
 		m.HandleFunc("/api/v1/groups", gate)
 		m.HandleFunc("/api/v1/groups/", gate)
 		adminHTTP.RegisterGroupPolicy(m, pool)
+		adminHTTP.RegisterControl(m, pool)
 	})
 	app.Register(realtimeHTTP.Register)
+	app.Register(func(m *http.ServeMux) { notificationHTTP.RegisterDelivery(m, pool, runtimeCtx, coreLaunch) })
 	if !coreLaunch {
 		// Future capabilities are not merely hidden by CSS; their HTTP
 		// handlers are not registered at all in core mode.

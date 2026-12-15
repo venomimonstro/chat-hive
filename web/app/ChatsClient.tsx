@@ -69,6 +69,23 @@ export function ChatsClient() {
   const [forward,share]=useState<LocalMessage|null>(null);
   const touch=useRef<{x:number;y:number}|null>(null);
   const [search, setSearch] = useState('');
+  const [resolved,resolveContact]=useState<{owner:string;query:string;username:string;name:string}>();
+  const [invitations,countRequests]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    if(!userId)return;
+    async function check(){
+      if(document.hidden)return;
+      try{
+        const data=await chatTool<{items:unknown[]}>('message-requests?limit=50');
+        if(active)countRequests(data.items?.length||0);
+      }catch{}
+    }
+    void check();
+    const timer=setInterval(check,30000);
+    document.addEventListener('visibilitychange',check);
+    return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check)};
+  },[userId]);
   const [newUsername, setNewUsername] = useState('');
   const [showNewChat, setShowNewChat] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
@@ -316,7 +333,7 @@ export function ChatsClient() {
       selectedIdRef.current = '';
       setSelected(null);
       setMessages([]);
-      setChats([]);share(null);find(false);pick(false);setNewUsername('');setSearch('');
+      setChats([]);share(null);find(false);pick(false);resolveContact(undefined);setNewUsername('');setSearch('');
       setDraft('');
       setUserId('');
     }
@@ -694,13 +711,18 @@ export function ChatsClient() {
     setError('');
     setCreatingChat(true);
     try {
-      const {username,name}=await chatTool<{username:string;name:string}>('contacts/resolve',{query});
-      if(accountRef.current!==owner||!window.confirm((en?'Open chat with ':'Открыть чат с ')+name+' (@'+username+')?'))return;
-      const chat = await ensureDirectChat(username);
+      setError('');
+      if(!resolved||resolved.query!==query||resolved.owner!==owner){
+        const {username,name}=await chatTool<{username:string;name:string}>('contacts/resolve',{query});
+        if(accountRef.current===owner)resolveContact({owner,query,username,name});
+        return;
+      }
+      const chat = await ensureDirectChat(resolved.username);
       if (!owner || accountRef.current !== owner) return;
+      setSearch('');setFolder('all');
       setChats((current) => [chat, ...current.filter((item) => item.chat_id !== chat.chat_id)]);
       chooseChat(chat);
-      setNewUsername('');
+      resolveContact(undefined);setNewUsername('');
       setShowNewChat(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось создать диалог');
@@ -874,14 +896,15 @@ export function ChatsClient() {
             <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K"/></label>
             <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
-          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
-          <div className="listTitle"><h1>{t.chats}</h1>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}</a></div>
+          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
+          <div className="listTitle"><h1>{t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>Найти</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
           {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
           <nav className="folders">{[...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['all',en?'All':'Все'],['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
-              <input autoFocus value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="@username / +7…" maxLength={80} aria-label={t.username} />
-              <Button type="submit" disabled={creatingChat || newUsername.trim().length<3}>{creatingChat ? t.loading : t.open}</Button>
+              <input autoFocus value={newUsername} disabled={creatingChat} onChange={(e) => {resolveContact(undefined);setNewUsername(e.target.value)}} placeholder="@ник или +7 9XX XXX-XX-XX" maxLength={80} aria-label={t.username} />
+              <Button type="submit" disabled={creatingChat || newUsername.trim().length<3}>{creatingChat?t.loading:resolved?.query===newUsername.trim()&&resolved?.owner===userId?'Написать':'Найти'}</Button>
+              {resolved?.query===newUsername.trim()&&resolved?.owner===userId&&<strong className="matchName">{resolved.name} · @{resolved.username}</strong>}
             </form>
           ) : null}
           {!selected && error ? <div className="messengerError" role="alert">{error}</div> : null}
@@ -894,7 +917,7 @@ export function ChatsClient() {
                 <div><Skeleton width="75%" height={12}/><Skeleton width="55%" height={10}/></div>
               </div>)}
             </div> : null}
-            {!loading && filteredChats.length === 0 ? <div className="chatListState"><ChatIcon name="chat"/><strong>{search ? (en?'No matches':'Ничего не найдено') : t.emptyChats}</strong><Button onClick={()=>{setShowNewChat(true);setNewUsername(search);}}>{t.newChat}</Button></div> : null}
+            {!loading && filteredChats.length === 0 ? <div className="chatListState"><ChatIcon name="chat"/><strong>{search ? (en?'No matches':'Ничего не найдено') : t.emptyChats}</strong><Button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search);}}>{t.newChat}</Button></div> : null}
             {filteredChats.map((chat) => (
               <button className={`chatRow chatRowButton ${selected?.chat_id === chat.chat_id ? 'isSelected' : ''}`} data-tone={(chatName(chat).codePointAt(0) ?? 0)%6} key={chat.chat_id} onClick={() => chooseChat(chat)}>
                 <Avatar name={chatName(chat)} />

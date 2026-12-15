@@ -3,7 +3,6 @@
 import { getAccessToken, refreshSession } from './api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
-const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 
 function base64UrlToBytes(value: string) {
   const padding = '='.repeat((4 - value.length % 4) % 4);
@@ -36,19 +35,26 @@ async function authRequest(path: string, init: RequestInit) {
 }
 
 export function pushAvailable() {
-  return Boolean(VAPID_PUBLIC_KEY) && typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  return typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
 export async function enablePush() {
   if (!pushAvailable()) throw new Error('Push-уведомления пока недоступны');
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Разрешение на уведомления не выдано');
-  const registration = await navigator.serviceWorker.ready;
+  const keyResponse=await authRequest('/api/v1/notifications/key',{method:'GET'});
+  if(!keyResponse?.ok)throw Error('Требуется авторизация');
+  const publicKey=(await keyResponse.json()).key;
+  const registration = await Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Обновите страницу')),10000))]);
   let subscription = await registration.pushManager.getSubscription();
+  const existing=subscription?.options.applicationServerKey;
+  if(subscription&&existing&&new Uint8Array(existing).join()!==base64UrlToBytes(publicKey).join()){
+    await subscription.unsubscribe();subscription=null;
+  }
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: base64UrlToBytes(VAPID_PUBLIC_KEY)
+      applicationServerKey: base64UrlToBytes(publicKey)
     });
   }
   const json = subscription.toJSON();

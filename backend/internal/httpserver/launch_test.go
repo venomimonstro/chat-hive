@@ -11,7 +11,7 @@ func TestCoreLaunchRouteAllowlist(t *testing.T) {
 		{"POST", "/api/v1/groups"}, {"GET", "/api/v1/groups/id/members"}, {"POST", "/api/v1/groups/join"}, {"PUT", "/api/v1/admin/group-policy"}, {"POST", "/api/v1/me/marks"},
 		{"GET", "/health/ready"}, {"GET", "/api/v1/auth/session"},
 		{"POST", "/api/v1/auth/email/start"}, {"POST", "/api/v1/auth/refresh"},
-		{"GET", "/api/v1/admin/me"},
+		{"GET", "/api/v1/admin/me"}, {"POST", "/api/v1/admin/control"}, {"PUT", "/api/v1/notifications/push-subscription"}, {"GET", "/api/v1/notifications/key"},
 		{"GET", "/api/v1/admin/integrations/smsru"}, {"PUT", "/api/v1/admin/integrations/smsru"},
 		{"GET", "/api/v1/auth/phone"}, {"POST", "/api/v1/auth/phone/start"}, {"POST", "/api/v1/auth/phone/complete"},
 		{"GET", "/api/v1/admin/security/alerts"},
@@ -39,7 +39,7 @@ func TestCoreLaunchRouteAllowlist(t *testing.T) {
 	}
 	blocked := []struct{ method, path string }{
 		{"GET", "/api/v1/feed"}, {"GET", "/api/v1/channels"},
-		{"DELETE", "/api/v1/admin/me"}, {"GET", "/api/v1/admin/forgotten"},
+		{"DELETE", "/api/v1/admin/me"}, {"GET", "/api/v1/admin/control"}, {"GET", "/api/v1/notifications/push-subscription"}, {"GET", "/api/v1/admin/forgotten"},
 		{"POST", "/api/v1/admin/security/alerts/17/approve"},
 		{"GET", "/api/v1/admin/moderation/hidden-data"},
 		{"POST", "/api/v1/auth/unexpected/future"},

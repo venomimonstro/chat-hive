@@ -40,6 +40,7 @@ type EmitInput struct {
 }
 
 type PushSubscriptionInput struct {
+	SessionID string
 	UserID    string
 	Endpoint  string
 	P256DH    string

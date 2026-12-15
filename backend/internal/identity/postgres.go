@@ -73,6 +73,9 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 		return "", err
 	}
 	var userID string
+	if _, err := tx.Exec(ctx, "UPDATE user_identities SET verified_at=$2 WHERE provider='email' AND email_normalized=$1 AND verified_at IS NULL", email, now); err != nil {
+		return "", err
+	}
 	const findUser = `SELECT user_id::text FROM user_identities WHERE provider = 'email' AND email_normalized = $1`
 	err = tx.QueryRow(ctx, findUser, email).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {

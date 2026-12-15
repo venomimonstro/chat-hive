@@ -48,6 +48,12 @@ test('API and cross-origin requests are never cached even as subresources', () =
 
 test('no future push notifications can disclose private chat details in core', () => {
   const { handlers } = worker();
-  assert.equal(handlers.has('push'), false);
-  assert.equal(handlers.has('notificationclick'), false);
+  assert.equal(handlers.has('push'), true);
+  assert.equal(handlers.has('notificationclick'), true);
+});
+test('push displays a constant notice without reading private payload',async()=>{
+ const {handlers,context}=worker();let shown;
+ context.self.registration={showNotification(title,options){shown=options.body;return Promise.resolve()}};
+ handlers.get('push')({get data(){throw Error('private')},waitUntil(){}});
+ assert.equal(shown,'Новое сообщение');
 });

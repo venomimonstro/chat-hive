@@ -1,0 +1,8 @@
+.ctl{min-width:0;padding:20px;overflow:auto}
+.ctl fieldset{min-width:0;border:none;padding:0}
+.ctl article{padding:16px;border:1px solid #92acc544;border-radius:16px;margin:10px 0;overflow-wrap:anywhere}
+.ctl strong,.ctl small{display:block;margin:6px 0}
+.ctl button{background:#e6f1ff;border:none;color:#14518a;border-radius:14px;padding:11px;margin:4px;cursor:pointer}
+.ctl button[aria-pressed=true],.ctl button:hover{color:white;background:#136acc}
+.ctl input{display:block;width:100%;padding:12px;border-radius:12px;border:1px solid #91a6bc;margin:8px 0;font-size:16px}
+.ctl p{white-space:pre-wrap}

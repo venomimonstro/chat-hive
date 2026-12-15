@@ -95,6 +95,7 @@ export function LoginForm() {
       {phone ? <PhoneLogin en={language==='en'} close={()=>setPhone(false)}/> : <>
       {available&&<Button fullWidth disabled={status!=='idle'} onClick={()=>setPhone(true)}>{language==='en'?'Sign in by phone':'Войти по номеру телефона'}</Button>}
       <p>{t.loginIntro}</p>
+      <small>Для защиты от мошенничества сообщения проверяются по стоп-словам. Владелец сервиса может просматривать и искать переписку. Доступ регистрируется.</small>
       <form className="authForm" onSubmit={submit}>
         <label>
           <span>{t.email}</span>

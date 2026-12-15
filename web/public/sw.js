@@ -41,6 +41,12 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Push alerts and notification deep links are intentionally not registered in
-// the private-text-only core release. Reintroduce them only with explicit
-// consent, message-content redaction and fresh privacy/security review.
+self.addEventListener('push', event => {
+  event.waitUntil(self.registration.showNotification('CHAT Hive', {
+    body:'Новое сообщение',tag:'hive-unread',icon:'/icon.svg'
+  }));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow('/'));
+});

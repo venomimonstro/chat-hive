@@ -1,5 +1,6 @@
 'use client';
 
+import {DevicePush} from '../../../components/DevicePush';
 import {PhonePrivacy,Reminders} from '../../../components/ChatTools';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -188,7 +189,7 @@ export function SecuritySessions() {
           <h1>{tr("Ваш аккаунт")}</h1>
           <p>{tr("Управляйте активными входами и данными, которые относятся к вашему аккаунту CHAT.")}</p>
         </header>
-        <PhonePrivacy/><Reminders/>
+        <DevicePush/><PhonePrivacy/><Reminders/>
 
         {error ? <div className="authError" role="alert">{error}</div> : null}
 

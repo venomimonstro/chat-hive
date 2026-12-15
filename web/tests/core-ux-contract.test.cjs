@@ -24,10 +24,10 @@ test('message send uses durable outbox before delivery and an IME-safe submit',(
  assert.match(source,/ref=\{messageListRef\}/);
 });
 
-test('release scope excludes push and new social endpoints',()=>{
+test('push is redacted and social pages remain hidden',()=>{
  const worker=read('public/sw.js');
  const shell=read('components/AppShell.tsx');
- assert.doesNotMatch(worker,/addEventListener\(['"]push['"]/);
+ assert.doesNotMatch(worker,/event\.data/);
  for(const section of ['channels','groups','discover','feed']){
    assert.doesNotMatch(shell,new RegExp('href=["\\x27]/'+section));
  }

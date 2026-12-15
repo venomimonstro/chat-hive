@@ -73,18 +73,19 @@ func (s *PostgresStore) Emit(ctx context.Context, input EmitInput) error {
 }
 
 func (s *PostgresStore) UpsertPushSubscription(ctx context.Context, input PushSubscriptionInput) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth_secret,user_agent)
-		VALUES($1::uuid,$2,$3,$4,$5)
-		ON CONFLICT(user_id,endpoint) DO UPDATE SET
-			p256dh=EXCLUDED.p256dh,
-			auth_secret=EXCLUDED.auth_secret,
-			user_agent=EXCLUDED.user_agent,
-			last_seen_at=now(),
-			revoked_at=NULL`,
-		input.UserID, input.Endpoint, input.P256DH, input.Auth, input.UserAgent,
-	)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "DELETE FROM push_subscriptions WHERE endpoint=$1 OR (user_id=$2 AND session_id=$3)", input.Endpoint, input.UserID, input.SessionID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth_secret,user_agent,session_id) VALUES($1,$2,$3,$4,$5,$6)", input.UserID, input.Endpoint, input.P256DH, input.Auth, input.UserAgent, input.SessionID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+
 }
 
 func (s *PostgresStore) RevokePushSubscription(ctx context.Context, userID, endpoint string) error {
