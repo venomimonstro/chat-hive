@@ -340,6 +340,32 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 }
 
 func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *identity.CodeCall) {
+	mail := func(w http.ResponseWriter, r *http.Request) {
+		p, ok := h.privilegedPrincipal(w, r, "owner")
+		if !ok {
+			return
+		}
+		var body struct {
+			Code *bool `json:"code"`
+		}
+		if r.Method == "PUT" {
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&body) != nil || body.Code == nil {
+				w.WriteHeader(400)
+				return
+			}
+		}
+		code, err := c.MailMode(r.Context(), body.Code)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		if body.Code != nil {
+			h.audit(r, p, "mail_mode_update", "integration", "email", fmt.Sprintf("code=%t", code))
+		}
+		writeJSON(w, 200, map[string]bool{"code": code})
+	}
+	mux.HandleFunc("GET /api/v1/admin/integrations/email", mail)
+	mux.HandleFunc("PUT /api/v1/admin/integrations/email", mail)
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		p, ok := h.privilegedPrincipal(w, r, "owner")
 		if !ok {

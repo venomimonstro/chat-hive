@@ -218,6 +218,7 @@ func main() {
 	}()
 
 	signalCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	go messagingStore.ExpireFiles(signalCtx)
 	defer stop()
 	select {
 	case err := <-serverErr:

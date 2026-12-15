@@ -52,6 +52,18 @@ func NewSMTPMagicLinkSender(config SMTPConfig) (*SMTPMagicLinkSender, error) {
 
 func (s *SMTPMagicLinkSender) SendMagicLink(ctx context.Context, email, rawToken string) error {
 	link := strings.TrimRight(s.config.BaseURL, "/") + "#token=" + url.QueryEscape(rawToken)
+	body := "Войдите в CHAT по одноразовой ссылке\r\n\r\n" + link + "\r\n"
+	if len(rawToken) == 13 {
+		body = "Одноразовый код входа в CHAT\r\n\r\n" + rawToken + "\r\n"
+	}
+	return s.SendNotification(ctx, email, "Вход в CHAT", body+"Никому не сообщайте данные входа. Срок действия 15 минут.")
+}
+
+func (s *SMTPMagicLinkSender) SendNotification(ctx context.Context, email, title, body string) error {
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || strings.ContainsAny(email+title, "\r\n") {
+		return fmt.Errorf("invalid mail headers")
+	}
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", s.config.Addr)
 	if err != nil {
@@ -59,6 +71,7 @@ func (s *SMTPMagicLinkSender) SendMagicLink(ctx context.Context, email, rawToken
 	}
 	defer conn.Close()
 
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	client, err := smtp.NewClient(conn, s.host)
 	if err != nil {
 		return fmt.Errorf("SMTP client: %w", err)
@@ -87,7 +100,7 @@ func (s *SMTPMagicLinkSender) SendMagicLink(ctx context.Context, email, rawToken
 	if err != nil {
 		return fmt.Errorf("SMTP DATA: %w", err)
 	}
-	if err := writeMagicLinkMessage(writer, s.fromName, s.fromAddr, email, link); err != nil {
+	if err := writeNotification(writer, s.fromName, s.fromAddr, email, title, body); err != nil {
 		_ = writer.Close()
 		return err
 	}
@@ -100,13 +113,12 @@ func (s *SMTPMagicLinkSender) SendMagicLink(ctx context.Context, email, rawToken
 	return nil
 }
 
-func writeMagicLinkMessage(w io.Writer, fromName, fromAddr, to, link string) error {
+func writeNotification(w io.Writer, fromName, fromAddr, to, title, body string) error {
 	fromHeader := fromAddr
 	if strings.TrimSpace(fromName) != "" {
 		fromHeader = mime.QEncoding.Encode("UTF-8", fromName) + " <" + fromAddr + ">"
 	}
-	subject := mime.QEncoding.Encode("UTF-8", "Вход в CHAT")
-	body := "Войдите в CHAT по одноразовой ссылке:\r\n\r\n" + link + "\r\n\r\nСсылка действует ограниченное время и может быть использована только один раз.\r\n"
+	subject := mime.QEncoding.Encode("UTF-8", title)
 	message := "From: " + fromHeader + "\r\n" +
 		"To: " + to + "\r\n" +
 		"Subject: " + subject + "\r\n" +

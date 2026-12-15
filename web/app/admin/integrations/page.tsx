@@ -1,9 +1,16 @@
 'use client';
 import {FormEvent,useEffect,useState} from 'react';
+import {chatTool} from '../../../lib/api';
 import {AdminNav} from '../AdminNav';
 import {smsSettings, SMSSettings} from '../../../lib/admin';
 
 export default function Integrations(){
+  const [code,mode]=useState<boolean>();
+  async function mail(change?:boolean){
+    try{const r=await chatTool<{code:boolean}>('admin/integrations/email',change===undefined?undefined:{code:change},change===undefined?'GET':'PUT');mode(r.code)}
+    catch{setError('Не удалось получить или изменить способ входа')}
+  }
+  useEffect(()=>{void mail()},[]);
   const [settings,setSettings]=useState<SMSSettings>();
   const [key,setKey]=useState('');
   const [enabled,setEnabled]=useState(false);
@@ -33,6 +40,7 @@ export default function Integrations(){
   }
   return <main className="adminShell">
     <AdminNav roles={settings?['owner']:[]}/>
+    {code!==undefined&&<section><h2>Вход и регистрация по почте</h2><label>Подтверждение <select value={code?'code':'link'} onChange={e=>mail(e.target.value==='code')}><option value="link">Одноразовая ссылка</option><option value="code">Код из письма</option></select></label></section>}
     <section className="adminContent">
       <header className="adminHeader"><div><span>ВХОД И РЕГИСТРАЦИЯ</span><h1>Интеграции</h1></div></header>
       {error && <p role="alert" className="adminError">{error}</p>}

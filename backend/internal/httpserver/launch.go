@@ -28,6 +28,9 @@ func coreAPIAllowed(method, path string) bool {
 		}
 		return false
 	}
+	if len(fragments) >= 3 && fragments[0] == "chats" && fragments[2] == "files" {
+		return len(fragments) == 3 && match("POST") || len(fragments) == 4 && match("GET")
+	}
 	if path == "/api/v1/me/phone-privacy" {
 		return match("GET", "PUT")
 	}
@@ -36,7 +39,7 @@ func coreAPIAllowed(method, path string) bool {
 	}
 	switch fragments[0] {
 	case "admin":
-		if path == "/api/v1/admin/integrations/smsru" {
+		if path == "/api/v1/admin/integrations/smsru" || path == "/api/v1/admin/integrations/email" {
 			return match(http.MethodGet, http.MethodPut)
 		}
 		// Keep administrative routes explicitly enumerated. These handlers

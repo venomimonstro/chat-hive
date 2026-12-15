@@ -39,9 +39,18 @@ def configure():
     host = ask("Домен без https://", domain).lower()
     socket.getaddrinfo(host, 443)
     owner = ask("Почта владельца и контакт для TLS", email).lower()
-    smtp = ask("Сервер SMTP с STARTTLS, порт 587 (только имя)", domain)
-    user = ask("Логин SMTP", r"[a-zA-Z0-9._@+%-]+")
-    sender = ask("Почта отправителя", email)
+    smtp = ask("SMTP с STARTTLS на 587 или auto для Яндекс, Mail.ru, Gmail", domain + "|auto")
+    if smtp == "auto":
+        sender = ask("Почта отправителя", email)
+        user = sender
+        hosts = {"yandex.ru": "smtp.yandex.ru", "ya.ru": "smtp.yandex.ru",
+                 "gmail.com": "smtp.gmail.com", "mail.ru": "smtp.mail.ru",
+                 "bk.ru": "smtp.mail.ru", "inbox.ru": "smtp.mail.ru", "list.ru": "smtp.mail.ru"}
+        smtp = hosts.get(sender.split("@")[1].lower()) or ask("Укажите имя SMTP-сервера", domain)
+        print(f"Проверяю {smtp} с STARTTLS", file=sys.stderr)
+    else:
+        user = ask("Логин SMTP", r"[a-zA-Z0-9._@+%-]+")
+        sender = ask("Почта отправителя", email)
     password = getpass.getpass("Пароль SMTP (ввод скрыт) ")
     if not password or "'" in password or "\\" in password or "\r" in password or "\n" in password:
         sys.exit("Используйте пароль приложения без одинарной кавычки и обратной косой черты.")

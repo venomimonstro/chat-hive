@@ -145,7 +145,7 @@ async function parseError(response: Response) {
   }
 }
 
-async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+export async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');

@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -80,6 +81,23 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	exec("INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2)", chat, me)
 	search("0", 25)
 	search("2", 1)
+	exec("INSERT INTO direct_chat_pairs(chat_id,user_low,user_high) VALUES($1,least($2::uuid,$3::uuid),greatest($2::uuid,$3::uuid))", chat, me, other)
+	path := "chats/" + chat + "/files"
+	call(b, "POST", path, "sample", 404)
+	var file struct{ ID string }
+	if err := json.Unmarshal([]byte(call(a, "POST", path, "sample", 200)), &file); err != nil {
+		t.Fatal(err)
+	}
+	download := path + "/" + file.ID
+	call(a, "GET", download, "", 404)
+	exec("INSERT INTO messages(chat_id,sender_id,client_message_id,sequence,body) VALUES($1,$2,gen_random_uuid(),27,$3)", chat, me, "file:"+file.ID+"\nФото · a.jpg")
+	call(b, "GET", download, "", 404)
+	exec("INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2)", chat, other)
+	if call(b, "GET", download, "", 200) != "sample" {
+		t.Fatal("payload changed")
+	}
+	exec("UPDATE messages SET deleted_at=now() WHERE chat_id=$1 AND sequence=27", chat)
+	call(b, "GET", download, "", 404)
 	exec("UPDATE chat_members SET left_at=now() WHERE chat_id=$1", chat)
 	search("0", 0)
 	exec("UPDATE users SET status='suspended' WHERE id=$1", me)

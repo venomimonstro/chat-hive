@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {ChatMessage,chatTool} from '../lib/api';
+import {Content} from './Transfer';
 import {ChatIcon} from './ChatIcon';
 
 export function PhonePrivacy(){
@@ -26,12 +27,12 @@ export function HistorySearch({id,close,reply,en}:{id:string;close:()=>void;repl
   const [note,status]=useState('');
   const [busy,wait]=useState(false);
   const version=useRef(0);
-  async function find(before=0){
-    if(query.trim().length<2||busy)return;
+  async function find(before=0,term=query){
+    if(term.trim().length<2||busy)return;
     const run=++version.current;
     wait(true);status('');
     try{
-      const data=await chatTool<{items:ChatMessage[]}>('chats/'+encodeURIComponent(id)+'/search',{query:query.trim(),before});
+      const data=await chatTool<{items:ChatMessage[]}>('chats/'+encodeURIComponent(id)+'/search',{query:term.trim(),before});
       if(run!==version.current)return;
       show(old=>before?[...old,...data.items]:data.items);
       next(data.items.length===25);
@@ -45,8 +46,9 @@ export function HistorySearch({id,close,reply,en}:{id:string;close:()=>void;repl
       <button disabled={busy||query.trim().length<2} aria-label="Найти"><ChatIcon name="search"/></button>
       <button type="button" onClick={close} aria-label="Закрыть"><ChatIcon name="close"/></button>
     </form>
+    <div className="filterTools">{[['Ссылки','http'],['Фото','Фото ·'],['Документы','Документ ·']].map(([label,word])=><button key={word} disabled={busy} onClick={()=>{set(word);show([]);next(false);void find(0,word)}}>{label}</button>)}</div>
     <div role="status">{busy?'…':note}</div>
-    {items.map(m=><article key={m.id}><small>{new Date(m.created_at).toLocaleString()}</small><p>{m.body}</p>
+    {items.map(m=><article key={m.id}><small>{new Date(m.created_at).toLocaleString()}</small><p><Content chat={id} text={m.body}/></p>
       <button onClick={()=>{close();reply(m);}}>{en?'Reply':'Ответить'}</button></article>)}
     {more&&<button disabled={busy} onClick={()=>find(items.at(-1)?.sequence)}>{en?'More':'Ещё результаты'}</button>}
   </section>;

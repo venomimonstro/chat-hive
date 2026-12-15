@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {Attach,Content} from '../components/Transfer';
 import {HistorySearch} from '../components/ChatTools';
 import {chatTool} from '../lib/api';
 import { ChatIcon } from '../components/ChatIcon';
@@ -681,17 +682,18 @@ export function ChatsClient() {
     }
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
+  async function send(event?: FormEvent,attachment?:string) {
+    event?.preventDefault();
+    if(attachment && (selected?.chat_id!==selectedIdRef.current||editing))return;
     if (!selected || !accountRef.current || accountRef.current !== userId) return;
-    const text = draft.trim();
+    const text = attachment || draft.trim();
     if (!text || saving.current) return;
     pick(false);
     if (selected.request_pending && selected.last_message && !editing) {
       setError(en ? 'Wait for your invitation to be accepted.' : 'Дождитесь принятия запроса на переписку.');
       return;
     }
-    const version = draftVersion.current;
+    const version = attachment?-1:draftVersion.current;
     saving.current = true;
     setError('');
 
@@ -740,7 +742,7 @@ export function ChatsClient() {
       shouldStickToBottomRef.current = true;
     }
     if (accountRef.current !== item.user_id) return;
-    if (selectedIdRef.current !== item.chat_id && draftsRef.current.get(item.chat_id) === draft)
+    if (!attachment && selectedIdRef.current !== item.chat_id && draftsRef.current.get(item.chat_id) === draft)
       draftsRef.current.delete(item.chat_id);
     if (selectedIdRef.current === item.chat_id) {
       setMessages(current => reconcileTimeline(current, [], [item], userId, item.chat_id, true));
@@ -841,7 +843,7 @@ export function ChatsClient() {
                 <Avatar name={chatName(chat)} />
                 <div className="chatCopy">
                   <div className="chatHeadline"><strong>{chatName(chat)}</strong><time>{formatTime(chat.last_message?.created_at ?? chat.updated_at, language)}</time></div>
-                  <div className="chatPreview"><span>{chat.last_message?.body || (chat.kind === 'direct' ? `@${chat.peer_username}` : 'Новый чат')}</span>{chat.unread_count > 0 ? <Badge>{chat.unread_count}</Badge> : null}</div>
+                  <div className="chatPreview"><span>{chat.last_message?.body?.replace(/^file:[a-f0-9-]{36}\n/,'') || (chat.kind === 'direct' ? `@${chat.peer_username}` : 'Новый чат')}</span>{chat.unread_count > 0 ? <Badge>{chat.unread_count}</Badge> : null}</div>
                 </div>
               </button>
             ))}
@@ -905,7 +907,7 @@ export function ChatsClient() {
                         const end=e.changedTouches[0], dx=end.clientX-start.x;
                         if(Math.abs(dx)<72||Math.abs(end.clientY-start.y)>32)return;
                         setActiveActions('');
-                        if(dx<0)beginReply(message);else share(message);
+                        if(dx<0)beginReply(message);else if(!message.body.startsWith('file:'))share(message);
                       }} className={`messageRow ${mine ? 'isMine' : ''}`}>
                       <div onClick={event=>{
                         if (!message.local_status && !message.deleted_at && !(event.target as Element).closest('button') && !window.getSelection()?.toString())
@@ -913,7 +915,7 @@ export function ChatsClient() {
                       }} className={`messageBubble ${message.local_status === 'failed' ? 'isFailed' : ''}`}>
                         {message.reply_to_id && !replied && <small>{en?'Reply to earlier message':'Ответ на более раннее сообщение'}</small>}
                         {replied ? <button className="messageReplyPreview" type="button" onClick={() => document.getElementById(`message-${replied.id}`)?.scrollIntoView({ block: 'center' })}>{replied.body || t.removed}</button> : null}
-                        <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : message.body}</p>
+                        <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : <Content key={message.chat_id+message.id+message.body.slice(0,42)} chat={message.chat_id} text={message.body}/>}</p>
                         <div className="messageMeta">
                           <time dateTime={message.created_at}>{date.toLocaleTimeString(en?'en-GB':'ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
                           {mine && !message.local_status && <span className="receipt" role="img" aria-label={status} title={status}><ChatIcon name={read?'read':'sent'}/></span>}
@@ -926,7 +928,7 @@ export function ChatsClient() {
                             <button className="messageActionToggle" type="button" aria-label={language === 'en' ? 'Message actions' : 'Действия с сообщением'} aria-expanded={activeActions === message.id} onClick={() => setActiveActions((id) => id === message.id ? '' : message.id)}>···</button>
                             {activeActions === message.id ? <div className="messageActions">
                               <button type="button" onClick={() => { beginReply(message); setActiveActions(''); }}>{t.reply}</button>
-                              <button type="button" onClick={()=>{share(message);setActiveActions('');}}>{en?'Forward':'Переслать'}</button>
+                              <button type="button" disabled={message.body.startsWith("file:")} onClick={()=>{share(message);setActiveActions('');}}>{en?'Forward':'Переслать'}</button>
                               {mine ? <button type="button" onClick={() => { beginEdit(message); setActiveActions(''); }}>{t.edit}</button> : null}
                               {mine ? <button type="button" className="danger" onClick={() => { void removeMessage(message); setActiveActions(''); }}>{t.delete}</button> : null}
                             </div> : null}
@@ -955,6 +957,7 @@ export function ChatsClient() {
               }}>{icon}</button>)}</div>}
               <form className="messageComposer"  onSubmit={send}>
                 
+                <Attach key={userId+selected.chat_id} chat={selected.chat_id} disabled={!!editing||!!selected.request_pending||saving.current} onSend={body=>send(undefined,body)}/>
                 <button type="button" className="pickEmoji" aria-label="Эмодзи" aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(!emoji)}>☺</button>
                 <textarea ref={composer} value={draft} onChange={(e) => {
                   const next = e.target.value;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -123,6 +124,20 @@ func (s *Service) StartEmailLogin(ctx context.Context, email, requestIP string) 
 	rawToken, tokenHash, err := newToken()
 	if err != nil {
 		return fmt.Errorf("generate login token: %w", err)
+	}
+	if db, ok := s.store.(*PostgresStore); ok {
+		var code bool
+		if err := db.pool.QueryRow(ctx, "SELECT code FROM mail_policy").Scan(&code); err != nil {
+			return err
+		}
+		if code {
+			var seed [8]byte
+			if _, err := rand.Read(seed[:]); err != nil {
+				return err
+			}
+			rawToken = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(seed[:])
+			tokenHash = hashToken(rawToken)
+		}
 	}
 	if err := s.store.CreateLoginChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL)); err != nil {
 		return fmt.Errorf("persist login challenge: %w", err)

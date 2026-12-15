@@ -331,3 +331,13 @@ func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *CodeCall) {
 		h.writeSessionTokens(w, tokens)
 	})
 }
+
+func (c *CodeCall) MailMode(ctx context.Context, change *bool) (bool, error) {
+	var code bool
+	if change != nil {
+		err := c.pool.QueryRow(ctx, "UPDATE mail_policy SET code=$1 RETURNING code", *change).Scan(&code)
+		return code, err
+	}
+	err := c.pool.QueryRow(ctx, "SELECT code FROM mail_policy").Scan(&code)
+	return code, err
+}

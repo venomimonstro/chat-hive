@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import {PhoneLogin} from './PhoneLogin';
 import {phoneEnabled} from '../../lib/api';
 import { Button, Surface } from '../../components/ui';
-import { startEmailLogin, startYandexLogin } from '../../lib/api';
+import { completeEmailLogin, startEmailLogin, startYandexLogin } from '../../lib/api';
 import { rememberReturnTo } from '../../lib/returnTo';
 import { loginWithPasskey } from '../../lib/passkeys';
 import { recordGrowthEvent } from '../../lib/growth';
@@ -17,6 +17,7 @@ export function LoginForm() {
   const [phone,setPhone]=useState(false);
   useEffect(()=>{void phoneEnabled().then(setAvailable).catch(()=>setAvailable(false));},[]);
   const params = useSearchParams();
+  const [code,setCode]=useState("");
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'yandex' | 'passkey'>('idle');
   const [error, setError] = useState('');
@@ -74,7 +75,12 @@ export function LoginForm() {
         <div className="authMark">✓</div>
         <span className="eyebrow">CHAT</span>
         <h1>{t.checkMail}</h1>
-        <p>{t.sentLink} <strong>{email}</strong>.</p>
+        <p>Откройте ссылку из письма или введите код, отправленный на <strong>{email}</strong>.</p>
+        <form onSubmit={async e=>{e.preventDefault();try{await completeEmailLogin(code.trim().toUpperCase());window.location.replace('/onboarding')}catch{setError('Проверьте код или запросите новое письмо')}}}>
+          <input required autoComplete="one-time-code" aria-label="Код из письма" placeholder="Код из письма" value={code} onChange={e=>setCode(e.target.value)} maxLength={13} minLength={13}/>
+          <Button type="submit" fullWidth>Войти по коду</Button>
+          <p role="alert">{error}</p>
+        </form>
         <Button variant="secondary" fullWidth onClick={() => setStatus('idle')}>{t.changeEmail}</Button>
       </Surface>
     );

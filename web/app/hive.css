@@ -108,3 +108,10 @@
  .messageEntry:last-child .messageBubble{animation:hiveRise .16s ease-out}
 }
 @keyframes hiveRise{from{transform:translateY(6px);opacity:.4}to{transform:none;opacity:1}}
+.coreShell .messenger .messageComposer{grid-template-columns:36px 36px minmax(0,1fr) 46px;gap:3px}
+.messageComposer .attachFile{background:transparent;color:var(--blue);font-size:24px;border:0;height:44px}
+.filePanel{position:absolute;bottom:80px;left:5%;width:90%;z-index:10;background:var(--color-surface);padding:18px;border-radius:20px;box-shadow:0 6px 40px #19345233;overflow-wrap:anywhere}
+.filePanel button,.downloadFile button,.filterTools button{border:0;border-radius:16px;background:#d9ecff;color:#095899;padding:10px;margin:3px}
+.downloadFile img{display:block;max-width:100%;max-height:40dvh;object-fit:contain}
+.downloadFile a,.downloadFile button{display:block}
+.messageBubble a,.toolSheet a{overflow-wrap:anywhere;text-decoration:underline;color:inherit}
