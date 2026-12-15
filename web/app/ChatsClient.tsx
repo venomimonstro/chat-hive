@@ -49,6 +49,7 @@ function replaceChatQuery(chatID?: string, push = false) {
 
 export function ChatsClient() {
   const { language, t } = useLanguage();
+  const [scope,setScope]=useState('');
   const [userId, setUserId] = useState('');
   const [moreChats,setMoreChats] = useState(false);
   const [paging,setPaging] = useState(false);
@@ -280,7 +281,7 @@ export function ChatsClient() {
           historyCacheRef.current.clear();
           draftsRef.current.clear();
         }
-        accountRef.current = session.user_id;
+        accountRef.current = session.user_id;setScope(session.user_id+session.session_id);
         setUserId(session.user_id);
         void flushOutbox();
         const items = await listChats();
@@ -864,7 +865,7 @@ export function ChatsClient() {
                 <span className="connectionStatus"  title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
               </header>
               {error ? <div className="conversationError" role="alert">{error}</div> : null}
-              {finding&&<HistorySearch key={selected.chat_id} id={selected.chat_id} en={en} close={()=>find(false)} reply={beginReply}/>}
+              {finding&&<HistorySearch scope={scope} key={selected.chat_id} id={selected.chat_id} en={en} close={()=>find(false)} reply={beginReply}/>}
               {forward&&<section className="toolSheet"><div className="listTitle"><strong>{en?'Forward as draft':'Переслать как черновик'}</strong><button onClick={()=>share(null)} aria-label="Закрыть"><ChatIcon name="close"/></button></div>
                 <p>{forward.body.slice(0,120)}</p>
                 {chats.filter(c=>c.kind==='direct'&&c.chat_id!==selected.chat_id&&!c.request_pending).map(c=><button className="recipient" key={c.chat_id} onClick={()=>{
@@ -915,7 +916,7 @@ export function ChatsClient() {
                       }} className={`messageBubble ${message.local_status === 'failed' ? 'isFailed' : ''}`}>
                         {message.reply_to_id && !replied && <small>{en?'Reply to earlier message':'Ответ на более раннее сообщение'}</small>}
                         {replied ? <button className="messageReplyPreview" type="button" onClick={() => document.getElementById(`message-${replied.id}`)?.scrollIntoView({ block: 'center' })}>{replied.body || t.removed}</button> : null}
-                        <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : <Content key={message.chat_id+message.id+message.body.slice(0,42)} chat={message.chat_id} text={message.body}/>}</p>
+                        <p id={`message-${message.id}`}>{message.deleted_at ? t.removed : <Content scope={scope} key={message.chat_id+message.id+message.body.slice(0,42)} chat={message.chat_id} text={message.body}/>}</p>
                         <div className="messageMeta">
                           <time dateTime={message.created_at}>{date.toLocaleTimeString(en?'en-GB':'ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
                           {mine && !message.local_status && <span className="receipt" role="img" aria-label={status} title={status}><ChatIcon name={read?'read':'sent'}/></span>}

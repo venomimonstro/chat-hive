@@ -115,3 +115,4 @@
 .downloadFile img{display:block;max-width:100%;max-height:40dvh;object-fit:contain}
 .downloadFile a,.downloadFile button{display:block}
 .messageBubble a,.toolSheet a{overflow-wrap:anywhere;text-decoration:underline;color:inherit}
+.downloadFile audio,.filePanel audio{display:block;width:min(100%,290px);max-width:60vw;margin:8px 0}.toolSheet .downloadFile img{max-height:210px;border-radius:12px}

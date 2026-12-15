@@ -1,5 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {Voice} from './Voice';
+import {localPhoto} from '../lib/photoVault';
 import {request} from '../lib/api';
 
 async function optimize(file:File){
@@ -16,6 +18,11 @@ async function optimize(file:File){
 
 export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>void;disabled:boolean}){
  const [file,set]=useState<File>(),[busy,wait]=useState(false),[error,warn]=useState('');
+ const [menu,toggle]=useState(false),[progress,advance]=useState(0);
+ const resume=useRef<{file:File;small:boolean;upload:string;offset:number;data:File}|undefined>(undefined);
+ const voice=file?.type.startsWith('audio/');
+ const [preview,play]=useState('');
+ useEffect(()=>{if(!voice||!file)return;const u=URL.createObjectURL(file);play(u);return()=>URL.revokeObjectURL(u)},[voice,file]);
  const input=useRef<HTMLInputElement>(null);
  const active=useRef(true);
  const latest=useRef(onSend);latest.current=onSend;
@@ -26,29 +33,52 @@ export function Attach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=
  wait(true);warn('');
  try{
  if(file.size>24*1024*1024)throw Error();
- const data=small?await optimize(file):file;
- if(!data.size||data.size>8388608||!active.current)throw Error();
- const r=await request('/api/v1/chats/'+chat+'/files',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:data,signal:AbortSignal.timeout(90000)});
+ if(resume.current?.file!==file||resume.current?.small!==small){
+ advance(0);
+ resume.current={file,small,upload:crypto.randomUUID(),offset:0,data:small?await optimize(file):file};
+ }
+ const state=resume.current,{data,upload}=state;
+ if(!data.size||data.size>8388608)throw Error();
+ let id='';
+ while(state.offset<data.size){
+ const chunk=data.slice(state.offset,state.offset+524288);
+ for(let attempt=0;;attempt++){
+ if(!active.current)return;
+ try{
+ const r=await request('/api/v1/chats/'+chat+'/files?upload='+upload+'&offset='+state.offset+'&total='+data.size,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:chunk,signal:AbortSignal.timeout(30000)});
  if(!r.ok)throw Error();
- const {id}=await r.json();
- if(active.current){latest.current('file:'+id+'\n'+(photo?'Фото':'Документ')+' · '+data.name.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,'').slice(-150));set(undefined)}
+ id=(await r.json()).id;break;
+ }catch{if(attempt>=2)throw Error();await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)))}
+ }
+ state.offset+=chunk.size;advance(Math.floor(100*state.offset/data.size));
+ }
+ resume.current=undefined;
+  if(active.current){latest.current('file:'+id+'\n'+(voice?'Голосовое':photo?'Фото':'Документ')+' · '+data.name.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,'').slice(-150));set(undefined);toggle(false);advance(0)}
  }catch{warn('Не удалось загрузить. Проверьте сеть и размер файла.')}finally{wait(false)}
  }
  return <div><input hidden type="file" ref={input} accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.pptx,.txt,.csv" onChange={e=>{set(e.target.files?.[0]);warn('');e.target.value=''}}/>
- <button className="attachFile" type="button" disabled={disabled} aria-label="Прикрепить файл" onClick={()=>input.current?.click()}>＋</button>
- {file&&<div className="filePanel"><strong>{file.name}</strong><p>До 8 МБ после обработки. Скачать можно в течение 72 часов.</p>
+ <button className="attachFile" type="button" disabled={disabled} aria-label="Прикрепить файл" onClick={()=>toggle(true)}>＋</button>
+ {menu&&!file&&<div className="filePanel"><button type="button" onClick={()=>input.current?.click()}>Фото или документ</button>
+ <Voice done={set}/><button type="button" onClick={()=>toggle(false)}>Закрыть</button></div>}
+ {file&&<div className="filePanel"><strong>{voice?'Голосовое сообщение':file.name}</strong>{voice&&preview&&<audio controls src={preview}/>}<p>До 8 МБ после обработки. Скачать можно в течение 72 часов.</p>
  {photo&&<button type="button" disabled={busy||disabled} onClick={()=>send(true)}>Сжать и отправить</button>}
  <button type="button" disabled={busy||disabled} onClick={()=>send(false)}>Отправить оригинал</button>
- <button type="button" disabled={busy} onClick={()=>set(undefined)}>Отмена</button>
- <p role="status">{busy?'Загрузка…':error}</p></div>}</div>
+ <button type="button" disabled={busy} onClick={()=>{resume.current=undefined;advance(0);set(undefined);toggle(false)}}>Отмена</button>
+ <p role="status">{busy?'Загрузка '+progress+'%':error}</p></div>}</div>
 }
 
-export function Content({chat,text}:{chat:string;text:string}){
+export function Content({chat,text,scope=""}:{chat:string;text:string;scope?:string}){
  const [url,set]=useState(''),[note,status]=useState('');
- const file=/^file:([a-f0-9-]{36})\n(Фото|Документ) · ([^\n]+)$/.exec(text);
+ const file=/^file:([a-f0-9-]{36})\n(Фото|Документ|Голосовое) · ([^\n]+)$/.exec(text);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url]);
  const alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
+ const node=useRef<HTMLSpanElement>(null);
+ useEffect(()=>{
+ if(!scope||file?.[2]!=='Фото'||!node.current||!window.IntersectionObserver)return;
+ const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();void open()}});
+ observer.observe(node.current);return()=>observer.disconnect();
+ },[scope,chat,text]);
  if(!file)return <>{text.split(/(https?:\/\/[^\s<>"']+)/ig).map((part,i)=>{
  if(i%2)try{const u=new URL(part);if(!u.username&&!u.password)return <a key={i} href={u.href} target="_blank" rel="noopener noreferrer nofollow" onClick={e=>e.stopPropagation()}>{part}</a>}catch{}
  return part;
@@ -56,14 +86,20 @@ export function Content({chat,text}:{chat:string;text:string}){
  async function open(){
  status('Загрузка…');
  try{
+ const key=scope+'|'+chat+'|'+file![1];
+ const photo=file![2]==='Фото'&&scope;
+ const cached=photo?await localPhoto(scope,key).catch(()=>undefined):undefined;
+ if(cached&&alive.current){set(URL.createObjectURL(cached));status('');return}
  const r=await request('/api/v1/chats/'+chat+'/files/'+file![1],{signal:AbortSignal.timeout(90000)});
  if(!r.ok)throw Error();
  const blob=await r.blob();
  if(!alive.current)return;
- set(URL.createObjectURL(blob));status('');
+ if(photo)void localPhoto(scope,key,blob).catch(()=>{});
+ const audio=file![2]==='Голосовое';
+ set(URL.createObjectURL(audio?blob.slice(0,blob.size,file![3].endsWith('.m4a')?'audio/mp4':file![3].endsWith('.ogg')?'audio/ogg':'audio/webm'):blob));status('');
  }catch{status('Файл недоступен или срок хранения истёк')}
  }
  const name=file[3].replace(/[^\p{L}\p{N}_. -]/gu,'_');
- return <span className="downloadFile" onClick={e=>e.stopPropagation()}>{file[2]} · {name}
- {url?<>{file[2]==='Фото'&&<img src={url} alt={name}/>}<a href={url} download={/\.(png|jpe?g|webp|pdf|docx|xlsx|pptx|txt|csv)$/i.test(name)?name:name+'.bin'}>Сохранить на устройство</a></>:<button type="button" onClick={open} disabled={note==='Загрузка…'}>Получить файл · 72 ч</button>}{note}</span>
+ return <span ref={node} className="downloadFile" onClick={e=>e.stopPropagation()}>{file[2]} · {name}
+ {url?<>{file[2]==='Голосовое'&&<audio controls src={url}/>}{file[2]==='Фото'&&<img src={url} alt={name}/>}<a href={url} download={/\.(png|jpe?g|webp|pdf|docx|xlsx|pptx|txt|csv|ogg|webm|m4a)$/i.test(name)?name:name+'.bin'}>Сохранить на устройство</a></>:<button type="button" onClick={open} disabled={note==='Загрузка…'}>Получить файл · 72 ч</button>}{note}</span>
 }

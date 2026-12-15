@@ -21,6 +21,7 @@ return [
   "form-action 'self'",
   `connect-src 'self' ${apiOrigin} ${wsOrigin}`,
   `img-src 'self' data: blob: ${apiOrigin}`,
+  "media-src 'self' blob:",
   "font-src 'self' data:",
   "manifest-src 'self'",
   "worker-src 'self' blob:",

@@ -13,6 +13,7 @@ import (
 // Resolve only exact user input. Neither queries nor phone numbers belong in URLs.
 func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 	h.registerFiles(m, s)
+	h.registerMail(m, s)
 	privacy := func(w http.ResponseWriter, r *http.Request) {
 		a, ok := h.guard.Required(w, r)
 		if !ok {

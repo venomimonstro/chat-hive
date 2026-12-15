@@ -63,6 +63,9 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	if _, err := db.Exec(ctx, "EXPLAIN "+claimReminder); err != nil {
+		t.Fatal(err)
+	}
 	const phone = `{"query":"+79000000011"}`
 	call(a, "POST", "contacts/resolve", phone, 404)
 	call(b, "PUT", "me/phone-privacy", `{"open":true}`, 200)
@@ -84,6 +87,16 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	exec("INSERT INTO direct_chat_pairs(chat_id,user_low,user_high) VALUES($1,least($2::uuid,$3::uuid),greatest($2::uuid,$3::uuid))", chat, me, other)
 	path := "chats/" + chat + "/files"
 	call(b, "POST", path, "sample", 404)
+	parts := path + "?upload=" + uuid.NewString() + "&total=6&offset="
+	first := call(a, "POST", parts+"0", "abc", 200)
+	if call(a, "POST", parts+"0", "abc", 200) != first {
+		t.Fatal("duplicate")
+	}
+	call(a, "POST", parts+"0", "zzz", 409)
+	call(a, "POST", parts+"4", "ef", 409)
+	if call(a, "POST", parts+"3", "def", 200) != first {
+		t.Fatal("wrong transfer")
+	}
 	var file struct{ ID string }
 	if err := json.Unmarshal([]byte(call(a, "POST", path, "sample", 200)), &file); err != nil {
 		t.Fatal(err)
@@ -96,6 +109,31 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 	if call(b, "GET", download, "", 200) != "sample" {
 		t.Fatal("payload changed")
 	}
+	t.Run("parallel downloads", func(t *testing.T) {
+		start := time.Now()
+		results := make(chan bool, 16)
+		for range 16 {
+			go func() {
+				for range 25 {
+					req := httptest.NewRequest("GET", "/api/v1/"+download, nil)
+					req.Header.Set("Authorization", "Bearer "+b)
+					w := httptest.NewRecorder()
+					mux.ServeHTTP(w, req)
+					if w.Code != 200 || w.Body.String() != "sample" {
+						results <- false
+						return
+					}
+				}
+				results <- true
+			}()
+		}
+		for range 16 {
+			if !<-results {
+				t.Error("unexpected download result")
+			}
+		}
+		t.Logf("400 reads in %v", time.Since(start))
+	})
 	exec("UPDATE messages SET deleted_at=now() WHERE chat_id=$1 AND sequence=27", chat)
 	call(b, "GET", download, "", 404)
 	exec("UPDATE chat_members SET left_at=now() WHERE chat_id=$1", chat)

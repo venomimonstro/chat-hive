@@ -1,10 +1,13 @@
 package messaging
 
 import (
+	"bytes"
 	"context"
 	"github.com/google/uuid"
 	"io"
 	"net/http"
+	"os"
+	"strconv"
 	"time"
 )
 
@@ -54,11 +57,47 @@ func (h *HTTPHandler) registerFiles(m *http.ServeMux, s *PostgresStore) {
 			return
 		}
 		var id string
-		err = tx.QueryRow(ctx, `INSERT INTO chat_transfers(owner_id,chat_id,payload)
- SELECT $1,$2,$3::bytea WHERE EXISTS(SELECT 1`+allowedTransfer+`)
+		upload := r.URL.Query().Get("upload")
+		offset, total := 0, len(data)
+		if upload != "" {
+			var e error
+			offset, e = strconv.Atoi(r.URL.Query().Get("offset"))
+			total, err = strconv.Atoi(r.URL.Query().Get("total"))
+			if e != nil || err != nil || uuid.Validate(upload) != nil || offset < 0 || total < 1 || total > 8388608 || offset > total-len(data) {
+				w.WriteHeader(400)
+				return
+			}
+			var size, expected int
+			var same bool
+			err = tx.QueryRow(ctx, `SELECT id::text,octet_length(payload),expected,substring(payload from $4::int+1 for $5::int)=$6 FROM chat_transfers WHERE owner_id=$1 AND chat_id=$2 AND upload_id=$3 AND expires_at>now() FOR UPDATE`, a.UserID, chat, upload, offset, len(data), data).Scan(&id, &size, &expected, &same)
+			if err == nil {
+				if expected != total || size != offset && !same {
+					w.WriteHeader(409)
+					return
+				}
+				if !same {
+					tag, e := tx.Exec(ctx, `UPDATE chat_transfers SET payload=payload||$3::bytea WHERE id=$4 AND EXISTS(SELECT 1`+allowedTransfer+`)`, a.UserID, chat, data, id)
+					if e != nil || tag.RowsAffected() != 1 {
+						w.WriteHeader(409)
+						return
+					}
+				}
+			} else if offset != 0 {
+				w.WriteHeader(409)
+				return
+			}
+		}
+		if id == "" {
+			if bytes.HasPrefix(data, []byte("MZ")) || bytes.HasPrefix(data, []byte{127, 'E', 'L', 'F'}) {
+				w.WriteHeader(415)
+				return
+			}
+			err = tx.QueryRow(ctx, `INSERT INTO chat_transfers(owner_id,chat_id,payload,upload_id,expected)
+ SELECT $1,$2,$3::bytea,NULLIF($4,'')::uuid,$5::int WHERE EXISTS(SELECT 1`+allowedTransfer+`)
  AND (SELECT count(*) FROM chat_transfers WHERE owner_id=$1)<150 AND (SELECT count(*) FROM chat_transfers)<10000
- AND (SELECT coalesce(sum(octet_length(payload)),0) FROM chat_transfers WHERE owner_id=$1)+octet_length($3::bytea)<=67108864
- AND (SELECT coalesce(sum(octet_length(payload)),0) FROM chat_transfers)+octet_length($3::bytea)<=1073741824 RETURNING id::text`, a.UserID, chat, data).Scan(&id)
+ AND (SELECT coalesce(sum(coalesce(expected,octet_length(payload))),0) FROM chat_transfers WHERE owner_id=$1)+$5::int<=67108864
+ AND (SELECT coalesce(sum(coalesce(expected,octet_length(payload))),0) FROM chat_transfers)+$5::int<=1073741824 RETURNING id::text`, a.UserID, chat, data, upload, total).Scan(&id)
+		}
 		if err != nil || tx.Commit(ctx) != nil {
 			w.WriteHeader(409)
 			return
@@ -71,11 +110,15 @@ func (h *HTTPHandler) registerFiles(m *http.ServeMux, s *PostgresStore) {
 			return
 		}
 		var data []byte
-		err := s.pool.QueryRow(r.Context(), `SELECT f.payload FROM chat_transfers f WHERE f.id=$3 AND f.chat_id=$2 AND f.expires_at>now()
+		err := s.pool.QueryRow(r.Context(), `SELECT f.payload FROM chat_transfers f WHERE f.id=$3 AND f.chat_id=$2 AND f.expires_at>now() AND (f.expected IS NULL OR octet_length(f.payload)=f.expected)
  AND EXISTS(SELECT 1`+allowedTransfer+`)
- AND EXISTS(SELECT FROM messages m WHERE m.chat_id=f.chat_id AND m.sender_id=f.owner_id AND m.deleted_at IS NULL AND split_part(m.body,chr(10),1)='file:'||f.id::text)`, a.UserID, r.PathValue("chat_id"), r.PathValue("file")).Scan(&data)
+ AND EXISTS(SELECT FROM messages m WHERE m.chat_id=f.chat_id AND m.sender_id=f.owner_id AND m.deleted_at IS NULL AND m.body LIKE 'file:%' AND length(split_part(m.body,chr(10),1))=41 AND split_part(m.body,chr(10),1)='file:'||f.id::text)`, a.UserID, r.PathValue("chat_id"), r.PathValue("file")).Scan(&data)
 		if err != nil {
 			w.WriteHeader(404)
+			return
+		}
+		if addr := os.Getenv("CHAT_CLAMD_ADDR"); addr != "" && !scanDownload(r.Context(), addr, data) {
+			w.WriteHeader(503)
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
