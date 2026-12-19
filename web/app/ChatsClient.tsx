@@ -152,6 +152,7 @@ export function ChatsClient() {
   }, [selected?.chat_id]);
 
   function chooseChat(chat: ChatSummary | null, navigating = false) {
+    if (chat) setFolder(current => current === "favorites" ? "all" : current);
     // React effects run after render. Update the guard synchronously so
     // responses from the previous conversation cannot mutate the new view.
     openLibrary(false);setLabel("");setAway(false);find(false);pick(false);share(null);
@@ -680,7 +681,7 @@ export function ChatsClient() {
     const needle = search.trim().replace(/^@/,'').toLowerCase();
     const missing=new Set(extraIDs.split(','));
     const older=extra?.owner===userId?extra.items.filter(c=>missing.has(c.chat_id)&&(pinned.has(c.chat_id)||folder.startsWith('custom:'))):[];
-    return [...chats,...older].filter(c => (c.kind === 'direct'||groups) && (folder==='all'||(folder.startsWith('custom:')&&folders?.[c.chat_id]===folder.slice(7))||(folder==='groups'&&c.kind==='group') || (folder==='unread'? c.unread_count>0 : folder==='pending'&&c.request_pending)) &&
+    return [...chats,...older].filter(c => (c.kind === 'direct'||groups) && (folder==='all'||folder==='favorites'||(folder==='people'&&c.kind==='direct')||(folder.startsWith('custom:')&&folders?.[c.chat_id]===folder.slice(7))||(folder==='groups'&&c.kind==='group') || (folder==='unread'? c.unread_count>0 : folder==='pending'&&c.request_pending)) &&
       [chatName(c),c.peer_username].some(v=>v?.toLowerCase().includes(needle))).sort((a,b)=>Number(pinned.has(b.chat_id))-Number(pinned.has(a.chat_id)));
   },[chats,search,folder,groups,folders,pinned,extra,extraIDs,userId]);
 
@@ -1006,7 +1007,7 @@ export function ChatsClient() {
 
   return (
     <AppShell active="Чаты" wide>
-      <div className={`messenger ${selected ? 'hasConversation' : ''}`}>
+      <div className={`messenger ${selected || folder==='favorites' ? 'hasConversation' : ''}`}>
         <section className="conversationListPane">
           <header className="hiveBar">
             <IconButton aria-label={en ? 'Menu' : 'Меню'} aria-expanded={menu} onClick={() => setMenu(!menu)}><ChatIcon name={menu ? 'close':'menu'}/></IconButton>
@@ -1014,9 +1015,14 @@ export function ChatsClient() {
             <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
           <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
+          <nav className="workspaceSections" aria-label={en?'Conversations':'Разделы переписки'}>
+            <button aria-pressed={folder!=='favorites'&&folder!=='people'} onClick={()=>setFolder('all')}>{en?'Chats':'Чаты'}</button>
+            <button aria-pressed={folder==='people'} onClick={()=>setFolder('people')}>{en?'People':'Люди'}</button>
+            <button aria-pressed={folder==='favorites'} onClick={()=>{chooseChat(null);setFolder('favorites')}}>{en?'Saved':'Избранное'}</button>
+          </nav>
           <div className="listTitle"><h1>{t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
           {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
-          <nav className="folders">{[['all',en?'All':'Все'],['favorites',en?'★ Saved':'★ Избранное'],...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
+          <nav className="folders">{[['all',en?'All':'Все'],...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
             <form className="newChatForm" onSubmit={createChat}>
               <input autoFocus value={newUsername} disabled={creatingChat} onChange={(e) => {resolveContact(undefined);setNewUsername(e.target.value)}} placeholder="@ник или +7 9XX XXX-XX-XX" maxLength={80} aria-label={t.username} />
@@ -1028,7 +1034,7 @@ export function ChatsClient() {
           {showOfflineWarning ? <div className="networkBanner" role="status">{language === 'en' ? 'Offline. Messages will be queued on this device.' : 'Нет интернета. Сообщения будут сохранены в очереди на устройстве.'}</div> : null}
 
           <div className="chatList" aria-label={t.chats} role="region">
-            {folder==='favorites'&&userId?<Favorites key={userId} scope={scope} en={en} close={()=>setFolder('all')} changed={()=>void mark()}/>:<>
+            <>
             {loading ? <div className="chatSkeletons"  aria-label={t.loadingChats}>
               {[1,2,3,4,5].map((item) => <div className="chatSkeletonRow" key={item}>
                 <Skeleton width={44} height={44}/>
@@ -1045,12 +1051,14 @@ export function ChatsClient() {
                 </div>
               </button>
             ))}
-            {moreChats && <Button variant="ghost" fullWidth disabled={paging} onClick={loadMoreChats}>{paging?t.loading:(en?'More chats':'Ещё чаты')}</Button>}</>}
+            {moreChats && <Button variant="ghost" fullWidth disabled={paging} onClick={loadMoreChats}>{paging?t.loading:(en?'More chats':'Ещё чаты')}</Button>}</>
           </div>
         </section>
 
-        <section className="conversationPane">
-          {!selected ? (
+        <section className="conversationPane" aria-label={en?'Conversation':'Переписка'}>
+          {folder==='favorites' && userId ? (
+            <Favorites key={userId} scope={scope} en={en} close={()=>setFolder('all')} changed={()=>void mark()}/>
+          ) : !selected ? (
             <div className="conversationPlaceholder"><ChatIcon name="chat"/><strong>{t.chooseChat}</strong><span>{t.chooseChatHint}</span></div>
           ) : (
             <>
