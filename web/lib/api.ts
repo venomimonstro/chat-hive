@@ -20,7 +20,7 @@ let credentialGeneration = 0;
 // authenticated GETs on every navigation. Explicit credential changes clear it.
 type CurrentSession = {
   user_id: string; session_id: string;
-  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey'; expires_at: string
+  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey' | 'password'; expires_at: string
 };
 let sessionLookup: Promise<CurrentSession | null> | null = null;
 let sessionUntil = 0;
@@ -30,14 +30,14 @@ const SESSION_LOOKUP_TTL_MS = 8_000;
 type SessionPayload = {
   user_id: string;
   session_id: string;
-  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey';
+  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey' | 'password';
   access_token: string;
   access_expires_at: string;
 };
 
 export type DeviceSession = {
   session_id: string;
-  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey';
+  auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey' | 'password';
   user_agent: string;
   last_ip: string;
   created_at: string;
@@ -250,6 +250,21 @@ export async function completeEmailLogin(token: string): Promise<SessionPayload>
   setAccessToken(payload.access_token,payload.user_id);
   signalSessionBoundary();
   return payload;
+}
+
+async function passwordAuth(path: string, body: Record<string,string>): Promise<SessionPayload> {
+  const response = await request(path, { method: 'POST', body: JSON.stringify(body) }, false);
+  if (!response.ok) throw new Error(await parseError(response));
+  const payload = await response.json() as SessionPayload;
+  setAccessToken(payload.access_token,payload.user_id);
+  signalSessionBoundary();
+  return payload;
+}
+export function loginWithPassword(email: string,password: string) {
+  return passwordAuth('/api/v1/auth/password/login',{email,password});
+}
+export function completePasswordRegistration(email: string,token: string,password: string) {
+  return passwordAuth('/api/v1/auth/password/complete',{email,token,password});
 }
 
 export async function startYandexLogin(): Promise<string> {

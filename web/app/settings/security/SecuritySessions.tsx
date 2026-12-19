@@ -62,6 +62,8 @@ function authMethodLabel(method: DeviceSession['auth_method']) {
     case 'passkey': return 'Passkey';
     case 'yandex': return 'Яндекс ID';
     case 'email': return 'Email';
+    case 'password': return 'Пароль';
+    case 'phone': return 'Телефон';
     default: return 'Старая сессия';
   }
 }

@@ -34,6 +34,8 @@ func (h *HTTPHandler) SetClientIPResolver(resolve func(*http.Request) string) {
 }
 
 func (h *HTTPHandler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/auth/password/login", h.passwordLogin)
+	mux.HandleFunc("POST /api/v1/auth/password/complete", h.passwordComplete)
 	mux.HandleFunc("POST /api/v1/auth/email/start", h.startEmail)
 	mux.HandleFunc("POST /api/v1/auth/email/complete", h.completeEmail)
 	mux.HandleFunc("GET /api/v1/auth/yandex/start", h.startYandex)
@@ -70,12 +72,12 @@ func (h *HTTPHandler) startEmail(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	case errors.Is(err, ErrRateLimited):
 		w.Header().Set("Retry-After", "900")
-		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "Try again later")
+		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "Слишком много запросов. Повторите через 15 минут.")
 	case strings.Contains(err.Error(), "invalid email"):
 		writeAPIError(w, http.StatusBadRequest, "invalid_email", "Enter a valid email")
 	default:
 		h.logger.Error("start email login failed", "error", err)
-		writeAPIError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Try again later")
+		writeAPIError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Не удалось отправить код. Почтовый сервис временно недоступен.")
 	}
 }
 

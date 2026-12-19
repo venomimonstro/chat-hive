@@ -1,131 +1,89 @@
 'use client';
-
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import {PhoneLogin} from './PhoneLogin';
-import {phoneEnabled} from '../../lib/api';
 import { Button, Surface } from '../../components/ui';
-import { completeEmailLogin, startEmailLogin, startYandexLogin } from '../../lib/api';
+import { completeEmailLogin, startEmailLogin, loginWithPassword, completePasswordRegistration } from '../../lib/api';
 import { rememberReturnTo } from '../../lib/returnTo';
 import { loginWithPasskey } from '../../lib/passkeys';
 import { recordGrowthEvent } from '../../lib/growth';
 import { useLanguage } from '../../lib/language';
 
+type Mode = 'password' | 'code' | 'register' | 'reset';
+
+function friendlyError(err: unknown) {
+  const message = err instanceof Error ? err.message : '';
+  if (/Too many requests|Try again later/i.test(message)) return 'Сервис временно недоступен или слишком много попыток. Попробуйте позже.';
+  if (/invalid|expired/i.test(message)) return 'Проверьте введённые данные или запросите новый код.';
+  if (/[а-яё]/i.test(message)) return message;
+  return 'Не удалось выполнить запрос. Повторите позже.';
+}
 export function LoginForm() {
-  const { t,language } = useLanguage();
-  const [available,setAvailable]=useState(false);
-  const [phone,setPhone]=useState(false);
-  useEffect(()=>{void phoneEnabled().then(setAvailable).catch(()=>setAvailable(false));},[]);
-  const params = useSearchParams();
-  const [method,select]=useState('');
-  const [code,setCode]=useState("");
-  const [email, setEmail] = useState('');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'yandex' | 'passkey'>('idle');
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    rememberReturnTo(params.get('next'));
-  }, [params]);
-
-  async function submit(event: FormEvent) {
+  const {t}=useLanguage();
+  const params=useSearchParams();
+  const [mode,setMode]=useState<Mode>('password');
+  const [sent,setSent]=useState(false);
+  const [email,setEmail]=useState('');
+  const [code,setCode]=useState('');
+  const [password,setPassword]=useState('');
+  const [confirmation,setConfirmation]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [until,setUntil]=useState(0);
+  const [now,setNow]=useState(Date.now());
+  const lock=useRef(false);
+  const remaining=Math.max(0,Math.ceil((until-now)/1000));
+  const setup=mode==='register'||mode==='reset';
+  useEffect(()=>{rememberReturnTo(params.get('next'));},[params]);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer);},[]);
+  function switchMode(next: Mode){
+    if(lock.current)return;
+    setMode(next);setSent(false);setCode('');setPassword('');setConfirmation('');setError('');
+  }
+  async function run(action:()=>Promise<void>){
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError('');
+    try{await action();}catch(err){setError(friendlyError(err));}
+    finally{lock.current=false;setBusy(false);}
+  }
+  async function send(){
+    await run(async()=>{
+      void recordGrowthEvent('login_started');
+      await startEmailLogin(email,'code');
+      setSent(true);setCode('');setNow(Date.now());setUntil(Date.now()+60000);
+    });
+  }
+  async function submit(event: FormEvent){
     event.preventDefault();
-    if (status !== 'idle') return;
-    setStatus('sending');
-    setError('');
-    try {
-      void recordGrowthEvent('login_started');
-      const choice=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')||'';
-      select(choice);setCode('');await startEmailLogin(email,choice);
-      setStatus('sent');
-    } catch (err) {
-      setStatus('idle');
-      setError(err instanceof Error ? err.message : 'Не удалось отправить ссылку');
-    }
+    if(mode!=='password'&&!sent){await send();return;}
+    if(setup&&password!==confirmation){setError('Пароли не совпадают');return;}
+    await run(async()=>{
+      if(mode==='password')await loginWithPassword(email,password);
+      else if(setup)await completePasswordRegistration(email,code.trim().toUpperCase(),password);
+      else await completeEmailLogin(code.trim().toUpperCase());
+      window.location.replace('/onboarding');
+    });
   }
-
-  async function passkeyLogin() {
-    if (status !== 'idle') return;
-    setStatus('passkey');
-    setError('');
-    try {
-      void recordGrowthEvent('login_started');
-      await loginWithPasskey();
-      window.location.assign('/onboarding');
-    } catch (err) {
-      setStatus('idle');
-      setError(err instanceof Error ? err.message : 'Вход с passkey временно недоступен');
-    }
-  }
-
-  async function loginWithYandex() {
-    if (status !== 'idle') return;
-    setStatus('yandex');
-    setError('');
-    try {
-      void recordGrowthEvent('login_started');
-      const authorizationURL = await startYandexLogin();
-      window.location.assign(authorizationURL);
-    } catch (err) {
-      setStatus('idle');
-      setError(err instanceof Error ? err.message : 'Вход через Яндекс временно недоступен');
-    }
-  }
-
-  if (status === 'sent') {
-    return (
-      <Surface className="authCard">
-        <div className="authMark">✓</div>
-        <span className="eyebrow">CHAT</span>
-        <h1>{t.checkMail}</h1>
-        <p>{method==='link'?'Откройте одноразовую ссылку из письма для':method==='code'?'Введите код из письма для':'Проверьте почту'} <strong>{email}</strong>.</p>
-        {method!=='link'&&<form onSubmit={async e=>{e.preventDefault();try{await completeEmailLogin(code.trim().toUpperCase());window.location.replace('/onboarding')}catch{setError('Проверьте код или запросите новое письмо')}}}>
-          <input required autoComplete="one-time-code" aria-label="Код из письма" placeholder="Код из письма" value={code} onChange={e=>setCode(e.target.value)} maxLength={13} minLength={13}/>
-          <Button type="submit" fullWidth>Войти по коду</Button>
-          <p role="alert">{error}</p>
-        </form>}
-        <Button variant="secondary" fullWidth onClick={() => setStatus('idle')}>{t.changeEmail}</Button>
-      </Surface>
-    );
-  }
-
-  return (
-    <Surface className="authCard">
-      <span className="eyebrow">CHAT</span>
-      <h1>{t.login}</h1>
-      {phone ? <PhoneLogin en={language==='en'} close={()=>setPhone(false)}/> : <>
-      {available&&<Button fullWidth disabled={status!=='idle'} onClick={()=>setPhone(true)}>{language==='en'?'Sign in by phone':'Войти по номеру телефона'}</Button>}
-      <p>{t.loginIntro}</p>
-      <small>Для защиты от мошенничества сообщения проверяются по стоп-словам. Владелец сервиса может просматривать и искать переписку. Доступ регистрируется.</small>
-      <form className="authForm" onSubmit={submit}>
-        <label>
-          <span>{t.email}</span>
-          <input
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            required
-            maxLength={254}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="name@example.com"
-          />
-        </label>
-        {error ? <div className="authError" role="alert">{error}</div> : null}
-        <Button type="submit" fullWidth disabled={status !== 'idle'}>
-          {status === 'sending' ? t.sendingLink : t.continue}
-        </Button>
-        <button type="submit" className="uiButton" value="link" disabled={status!=='idle'}>Получить ссылку на почту</button>
-        <button type="submit" className="uiButton" value="code" disabled={status!=='idle'}>Получить код на почту</button>
-      </form>
-      <div className="authDivider"><span>{t.or}</span></div>
-      <Button variant="secondary" fullWidth disabled={status !== 'idle'} onClick={passkeyLogin}>
-        {status === 'passkey' ? t.verifying : t.passkey}
-      </Button>
-      <Button variant="secondary" fullWidth disabled={status !== 'idle'} onClick={loginWithYandex}>
-        {status === 'yandex' ? t.openingYandex : t.yandex}
-      </Button>
-      </>}
-      <small>{t.terms}</small>
-    </Surface>
-  );
+  return <Surface className="authCard">
+    <span className="eyebrow">AIOSAY</span>
+    <h1>{mode==='register'?'Регистрация':mode==='reset'?'Новый пароль':'Вход'}</h1>
+    <p>{sent?'Введите код из письма. Он действителен 15 минут.':setup?'Подтвердите электронную почту и создайте пароль.':mode==='code'?'Получите одноразовый код на почту.':'Войдите с электронной почтой и паролем.'}</p>
+    <form className="authForm" onSubmit={submit}>
+      <label><span>Электронная почта</span><input type="email" autoComplete="email" maxLength={254} required disabled={sent||busy} value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label>
+      {sent&&<label><span>Код из письма</span><input autoComplete="one-time-code" required disabled={busy} minLength={13} maxLength={13} value={code} onChange={e=>setCode(e.target.value.toUpperCase())} placeholder="Введите код"/></label>}
+      {(mode==='password'||(sent&&setup))&&<label><span>{setup?'Новый пароль (от 12 символов)':'Пароль'}</span><input type="password" autoComplete={setup?'new-password':'current-password'} required minLength={setup?12:undefined} maxLength={512} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+      {sent&&setup&&<label><span>Повторите пароль</span><input type="password" autoComplete="new-password" required minLength={12} maxLength={512} disabled={busy} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>}
+      {error&&<div className="authError" role="alert">{error}</div>}
+      <Button type="submit" fullWidth disabled={busy}>{busy?'Подождите…':mode==='password'?'Войти':!sent?'Получить код':setup?'Подтвердить и сохранить пароль':'Войти по коду'}</Button>
+      {sent&&<Button type="button" variant="secondary" fullWidth disabled={busy||remaining>0} onClick={()=>void send()}>{remaining?'Повторная отправка через '+remaining+' сек.':'Отправить код повторно'}</Button>}
+    </form>
+    {mode!=='password'&&<Button variant="secondary" fullWidth disabled={busy} onClick={()=>switchMode('password')}>Назад ко входу</Button>}
+    {mode==='password'&&<>
+      <Button variant="secondary" fullWidth disabled={busy} onClick={()=>switchMode('code')}>Войти по коду из письма</Button>
+      <Button variant="secondary" fullWidth disabled={busy} onClick={()=>switchMode('register')}>Создать аккаунт</Button>
+      <button type="button" className="uiButton" disabled={busy} onClick={()=>switchMode('reset')}>Забыли пароль?</button>
+      <Button variant="secondary" fullWidth disabled={busy} onClick={()=>void run(async()=>{await loginWithPasskey();window.location.assign('/onboarding');})}>Войти с ключом доступа</Button>
+    </>}
+    <small>Для защиты от мошенничества сообщения проверяются по стоп-словам. Владелец сервиса может просматривать и искать переписку. Доступ регистрируется.</small>
+    <small>{t.terms}</small>
+  </Surface>;
 }

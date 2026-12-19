@@ -70,6 +70,11 @@ func (s *PostgresStore) reserveChallenge(ctx context.Context, email string, hash
 }
 
 func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []byte, now time.Time) (string, error) {
+	return s.consumeEmailProof(ctx, tokenHash, now, "", nil)
+}
+
+// Password creation and replacement consume the same verified email proof atomically.
+func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte, now time.Time, expectedEmail string, passwordHash []byte) (string, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return "", err
@@ -77,6 +82,15 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var email string
+	if err := tx.QueryRow(ctx, "SELECT email_normalized FROM login_challenges WHERE token_hash=$1", tokenHash).Scan(&email); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrInvalidChallenge
+		}
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 42))", email); err != nil {
+		return "", err
+	}
 	var expiresAt time.Time
 	var consumedAt *time.Time
 	const selectChallenge = `
@@ -90,7 +104,7 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 		}
 		return "", err
 	}
-	if consumedAt != nil || !now.Before(expiresAt) {
+	if consumedAt != nil || !now.Before(expiresAt) || (expectedEmail != "" && expectedEmail != email) {
 		return "", ErrInvalidChallenge
 	}
 
@@ -98,10 +112,6 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 		return "", err
 	}
 
-	// Two valid challenges can complete concurrently on separate devices.
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 42))", email); err != nil {
-		return "", err
-	}
 	var userID string
 	if _, err := tx.Exec(ctx, "UPDATE user_identities SET verified_at=$2 WHERE provider='email' AND email_normalized=$1 AND verified_at IS NULL", email, now); err != nil {
 		return "", err
@@ -120,6 +130,25 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 		return "", err
 	}
 
+	if passwordHash != nil {
+		var active bool
+		if err := tx.QueryRow(ctx, "SELECT status='active' FROM users WHERE id=$1::uuid", userID).Scan(&active); err != nil {
+			return "", err
+		}
+		if !active {
+			return "", ErrInvalidChallenge
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO user_passwords(user_id,secret) VALUES($1::uuid,$2)
+			ON CONFLICT(user_id) DO UPDATE SET secret=EXCLUDED.secret,updated_at=now()`, userID, passwordHash); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=$2,access_token_hash=NULL WHERE user_id=$1::uuid AND revoked_at IS NULL`, userID, now); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE login_challenges SET consumed_at=$2 WHERE email_normalized=$1 AND consumed_at IS NULL", email, now); err != nil {
+			return "", err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -127,6 +156,14 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 }
 
 func (s *PostgresStore) CreateSession(ctx context.Context, input CreateSessionInput) (string, error) {
+	return createSession(ctx, s.pool, input)
+}
+
+type sessionQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func createSession(ctx context.Context, q sessionQueryer, input CreateSessionInput) (string, error) {
 	// Commit the session and its audit event as a single statement.
 	const query = `
  WITH created AS (
@@ -138,7 +175,7 @@ func (s *PostgresStore) CreateSession(ctx context.Context, input CreateSessionIn
  SELECT 'session_created','info',user_id,id,last_ip,'session',id::text,jsonb_build_object('auth_method',auth_method)
  FROM created RETURNING session_id::text`
 	var sessionID string
-	if err := s.pool.QueryRow(ctx, query, input.UserID, input.AuthMethod, input.RefreshTokenHash, input.AccessTokenHash, input.UserAgent, input.IP, input.AccessExpiresAt, input.RefreshExpiresAt).Scan(&sessionID); err != nil {
+	if err := q.QueryRow(ctx, query, input.UserID, input.AuthMethod, input.RefreshTokenHash, input.AccessTokenHash, input.UserAgent, input.IP, input.AccessExpiresAt, input.RefreshExpiresAt).Scan(&sessionID); err != nil {
 		return "", err
 	}
 	return sessionID, nil
