@@ -512,18 +512,20 @@ export async function phoneEnabled() {
   return res.ok && (await res.json()).enabled === true;
 }
 
-export async function requestCall(phone: string): Promise<string> {
+export async function requestCall(phone: string): Promise<{challenge:string;call_phone:string;call_phone2?:string;expires_in:number}> {
   const res = await request('/api/v1/auth/phone/start', {method:'POST', body:JSON.stringify({phone})}, false);
   if (!res.ok) throw new Error(await parseError(res));
-  return (await res.json()).challenge;
+  return await res.json();
 }
 
-export async function confirmCall(challenge: string, code: string) {
+export async function confirmCall(challenge: string, code = "") {
   const res = await request('/api/v1/auth/phone/complete', {method:'POST',body:JSON.stringify({challenge,code})}, false);
   if (!res.ok) throw new Error(await parseError(res));
+  if (res.status === 202) return false;
   const session=await res.json();
   setAccessToken(session.access_token,session.user_id);
   signalSessionBoundary();
+  return true;
 }
 
 export async function chatTool<T>(path:string, body?:object, method=body?'POST':'GET'):Promise<T>{

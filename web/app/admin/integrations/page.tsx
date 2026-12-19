@@ -36,7 +36,7 @@ export default function Integrations(){
   async function save(e:FormEvent,remove=false){
     e.preventDefault();
     if(busy || (remove && !confirm('Отключить звонки и удалить API ID?'))) return;
-    if(!remove && enabled && (!settings?.enabled || key) && !confirm('Разрешить платные звонки SMS.ru для регистрации и входа?')) return;
+    if(!remove && enabled && (!settings?.enabled || key) && !confirm('Разрешить проверку номера звонком через SMS.ru? Тариф определяется SMS.ru.')) return;
     setBusy(true);setError('');setSaved(false);
     try {
       show(await smsSettings({enabled:enabled&&!remove,daily_limit:Number(limit),api_id:remove?'':key.trim(),remove}));
@@ -54,9 +54,9 @@ export default function Integrations(){
       {error && <p role="alert" className="adminError">{error}</p>}
       {!settings&&!error && <p>Загружаем настройки…</p>}
       {settings && <form className="uiSurface smsPanel" onChange={()=>setSaved(false)} onSubmit={e=>save(e)}>
-        <h2>SMS.ru · Code Call</h2>
+        <h2>SMS.ru · Звонок со своего номера</h2>
         <strong>{settings.enabled && settings.configured?'Включено':'Выключено'} · {settings.today} из {settings.daily_limit} запросов сегодня · Ошибок {settings.failures}</strong>
-        <p>Пользователь вводит последние четыре цифры входящего номера. Звонки платные. SMS.ru постепенно выводит этот метод из обращения.</p>
+        <p>Пользователь сам звонит на номер, выданный SMS.ru. Время проверки — 5 минут. Сайт проверяет звонок на сервере. Стоимость определяется текущим тарифом SMS.ru.</p>
         {!settings.vault_ready && <p role="alert">Задайте CHAT_INTEGRATION_KEY на сервере и перезапустите API. Нужны 32 случайных байта в формате hex.</p>}
         <label>API ID SMS.ru
           <input type="password" autoComplete="new-password" value={key} minLength={12} maxLength={256} placeholder={settings.configured?'Ключ сохранён. Оставьте пустым для сохранения':'Введите API ID'} disabled={!settings.vault_ready||busy} onChange={e=>setKey(e.target.value)}/>
@@ -69,7 +69,7 @@ export default function Integrations(){
         <button className="uiButton uiButton--primary" disabled={busy||(enabled&&!settings.configured&&!key.trim())}>{busy?'Сохраняем…':'Сохранить'}</button>
         {settings.configured && <button className="uiButton uiButton--danger" type="button" disabled={busy} onClick={e=>save(e,true)}>Удалить ключ</button>}
         {saved && <span role="status">Настройки сохранены</span>}
-        <a href="https://sms.ru/docs/code_call" target="_blank" rel="noreferrer">Документация SMS.ru ↗</a>
+        <a href="https://sms.ru/api/call" target="_blank" rel="noreferrer">Документация SMS.ru ↗</a>
       </form>}
     </section>
   </main>;

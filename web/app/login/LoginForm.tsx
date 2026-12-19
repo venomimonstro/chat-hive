@@ -1,6 +1,8 @@
 'use client';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import {PhoneLogin} from './PhoneLogin';
+import {phoneEnabled} from '../../lib/api';
 import { Button, Surface } from '../../components/ui';
 import { completeEmailLogin, startEmailLogin, loginWithPassword, completePasswordRegistration } from '../../lib/api';
 import { rememberReturnTo } from '../../lib/returnTo';
@@ -20,6 +22,9 @@ function friendlyError(err: unknown) {
 export function LoginForm() {
   const {t}=useLanguage();
   const params=useSearchParams();
+  const [callAvailable,setCallAvailable]=useState(false);
+  const [phoneMode,setPhoneMode]=useState(false);
+  useEffect(()=>{phoneEnabled().then(setCallAvailable).catch(()=>{});},[]);
   const [mode,setMode]=useState<Mode>('password');
   const [sent,setSent]=useState(false);
   const [email,setEmail]=useState('');
@@ -65,6 +70,7 @@ export function LoginForm() {
   }
   return <Surface className="authCard">
     <span className="eyebrow">AIOSAY</span>
+    {phoneMode?<><h1>Вход по телефону</h1><PhoneLogin en={false} close={()=>setPhoneMode(false)}/></>:<>
     <h1>{mode==='register'?'Регистрация':mode==='reset'?'Новый пароль':'Вход'}</h1>
     <p>{sent?'Введите код из письма. Он действителен 15 минут.':setup?'Подтвердите электронную почту и создайте пароль.':mode==='code'?'Получите одноразовый код на почту.':'Войдите с электронной почтой и паролем.'}</p>
     <form className="authForm" onSubmit={submit}>
@@ -82,6 +88,8 @@ export function LoginForm() {
       <Button variant="secondary" fullWidth disabled={busy} onClick={()=>switchMode('register')}>Создать аккаунт</Button>
       <button type="button" className="uiButton" disabled={busy} onClick={()=>switchMode('reset')}>Забыли пароль?</button>
       <Button variant="secondary" fullWidth disabled={busy} onClick={()=>void run(async()=>{await loginWithPasskey();window.location.assign('/onboarding');})}>Войти с ключом доступа</Button>
+    </>}
+    {callAvailable&&<Button variant="secondary" fullWidth disabled={busy} onClick={()=>setPhoneMode(true)}>Войти по звонку со своего телефона</Button>}
     </>}
     <small>Для защиты от мошенничества сообщения проверяются по стоп-словам. Владелец сервиса может просматривать и искать переписку. Доступ регистрируется.</small>
     <small>{t.terms}</small>

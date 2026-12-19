@@ -74,13 +74,30 @@ func TestCodeCallPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := NewCodeCall(db, strings.Repeat("12", 32))
+	pending := false
 	c.client.Transport = fakeCallTransport(func(r *http.Request) (*http.Response, error) {
-		q := r.URL.Query()
-		if r.URL.Host != "sms.ru" || r.URL.Path != "/code/call" || q.Get("ip") != "8.8.8.8" || q.Get("api_id") != "fake-key-for-test" || !mobile.MatchString(q.Get("phone")) {
+		if r.Method != "POST" || r.URL.Host != "sms.ru" {
 			t.Fatal("unexpected provider request")
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"OK","code":"0123"}`))}, nil
+		_ = r.ParseForm()
+		if r.PostForm.Get("api_id") != "fake-key-for-test" {
+			t.Fatal("missing key")
+		}
+		body := `{"status":"OK","status_code":100,"check_status":"401"}`
+		if r.URL.Path == "/callcheck/add" {
+			if r.PostForm.Get("ip") != "8.8.8.8" || !mobile.MatchString(r.PostForm.Get("phone")) {
+				t.Fatal("missing client identity")
+			}
+			body = `{"status":"OK","status_code":100,"check_id":"test-id","call_phone":"+78005008275","call_phone2":"+74955008275"}`
+		} else if r.URL.Path != "/callcheck/status" {
+			t.Fatal("unexpected path")
+		}
+		if pending && r.URL.Path == "/callcheck/status" {
+			body = `{"status":"OK","status_code":100,"check_status":"400"}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
+
 	const phone = "79991112233"
 	const ip = "8.8.8.8"
 	if _, err = c.start(ctx, phone, ip); err == nil {
@@ -137,11 +154,15 @@ func TestCodeCallPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"1111", "2222", "3333", "0123"} {
-		if _, err = c.verify(ctx, id, code); err == nil {
-			t.Fatal("attempt limit")
-		}
+	pending = true
+	if _, err = c.verify(ctx, id, ""); err != errCallPending {
+		t.Fatal("pending call accepted", err)
 	}
+	if _, err = c.verify(ctx, id, ""); err != errCallPending {
+		t.Fatal("missing poll cooldown", err)
+	}
+	pending = false
+
 	id, err = c.start(ctx, "79991112235", ip)
 	if err != nil {
 		t.Fatal(err)
@@ -154,5 +175,40 @@ func TestCodeCallPostgres(t *testing.T) {
 	}
 	if _, err = c.verify(ctx, id, "0123"); err == nil {
 		t.Fatal("disabled challenge")
+	}
+}
+
+func TestCallCheckProvider(t *testing.T) {
+	c := NewCodeCall(nil, "")
+	c.client.Transport = fakeCallTransport(func(r *http.Request) (*http.Response, error) {
+		_ = r.ParseForm()
+		if r.Method != "POST" || r.URL.RawQuery != "" || r.PostForm.Get("api_id") != "secret" || r.PostForm.Get("json") != "1" {
+			t.Fatal("credentials must be in POST body")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"OK","status_code":100,"check_id":"request-id","call_phone":"+78005008275","call_phone2":"+74955008275"}`))}, nil
+	})
+	raw, err := c.dial(context.Background(), "79991112233", "8.8.8.8", "secret")
+	var check callCheck
+	if err != nil || json.Unmarshal([]byte(raw), &check) != nil || check.CheckID != "request-id" || check.Backup != "+74955008275" {
+		t.Fatal("lost call details", err)
+	}
+	for _, tc := range []struct {
+		body      string
+		confirmed bool
+		invalid   bool
+	}{
+		{`{"status":"OK","status_code":100,"check_status":"400"}`, false, false},
+		{`{"status":"OK","status_code":100,"check_status":401}`, true, false},
+		{`{"status":"OK","status_code":100,"check_status":"402"}`, false, true},
+		{`{"status":"OK","status_code":100,"check_status":"unknown"}`, false, true},
+		{`{"status":"ERROR","status_code":200,"check_status":"401"}`, false, true},
+	} {
+		c.client.Transport = fakeCallTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		})
+		ok, err := c.callStatus(context.Background(), "request-id", "secret")
+		if ok != tc.confirmed || (err != nil) != tc.invalid {
+			t.Fatalf("unexpected status %s: %v %v", tc.body, ok, err)
+		}
 	}
 }

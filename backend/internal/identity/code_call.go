@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,7 +22,6 @@ import (
 )
 
 var errUnavailable = errors.New("code call unavailable")
-var fourDigits = regexp.MustCompile("^[0-9]{4}$")
 var mobile = regexp.MustCompile("^79[0-9]{9}$")
 
 func NormalizeMobile(raw string) string {
@@ -121,34 +119,71 @@ func (c *CodeCall) Update(ctx context.Context, u CallUpdate) error {
 	return tx.Commit(ctx)
 }
 
-// No automatic retries or redirects for a billable operation. Never log the URL.
-func (c *CodeCall) dial(ctx context.Context, phone, ip, key string) (string, error) {
-	values := url.Values{"phone": {phone}, "ip": {ip}, "api_id": {key}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://sms.ru/code/call?"+values.Encode(), nil)
+// No automatic retries or redirects for provider operations.
+type callCheck struct {
+	CheckID  string `json:"check_id"`
+	Phone    string `json:"call_phone"`
+	Backup   string `json:"call_phone2,omitempty"`
+	NextPoll int64  `json:"next_poll,omitempty"`
+}
+
+var callNumber = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
+var errCallPending = errors.New("waiting for call")
+
+func (c *CodeCall) provider(ctx context.Context, path string, values url.Values, out any) error {
+	values.Set("json", "1")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://sms.ru/callcheck/"+path, strings.NewReader(values.Encode()))
 	if err != nil {
-		return "", errUnavailable
+		return errUnavailable
 	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := c.client.Do(req)
 	if err != nil {
-		return "", errUnavailable
+		return errUnavailable
 	}
 	defer res.Body.Close()
-	var reply struct {
-		Status string `json:"status"`
-		Code   string `json:"code"`
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 16384)).Decode(out) != nil {
+		return errUnavailable
 	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 16384)).Decode(&reply) != nil || reply.Status != "OK" || !fourDigits.MatchString(reply.Code) {
+	return nil
+}
+func (c *CodeCall) dial(ctx context.Context, phone, ip, key string) (string, error) {
+	var reply struct {
+		Status     string `json:"status"`
+		StatusCode int    `json:"status_code"`
+		callCheck
+	}
+	if c.provider(ctx, "add", url.Values{"phone": {phone}, "ip": {ip}, "api_id": {key}}, &reply) != nil ||
+		reply.Status != "OK" || reply.StatusCode != 100 || reply.CheckID == "" || len(reply.CheckID) > 200 ||
+		!callNumber.MatchString(reply.Phone) || (reply.Backup != "" && !callNumber.MatchString(reply.Backup)) {
 		return "", errUnavailable
 	}
-	return reply.Code, nil
+	reply.NextPoll = 0
+	raw, _ := json.Marshal(reply.callCheck)
+	return string(raw), nil
+}
+func (c *CodeCall) callStatus(ctx context.Context, checkID, key string) (bool, error) {
+	var reply struct {
+		Status      string          `json:"status"`
+		StatusCode  int             `json:"status_code"`
+		CheckStatus json.RawMessage `json:"check_status"`
+	}
+	if c.provider(ctx, "status", url.Values{"check_id": {checkID}, "api_id": {key}}, &reply) != nil || reply.Status != "OK" || reply.StatusCode != 100 {
+		return false, errUnavailable
+	}
+	switch strings.Trim(string(reply.CheckStatus), `"`) {
+	case "401":
+		return true, nil
+	case "400":
+		return false, nil
+	case "402":
+		return false, ErrInvalidChallenge
+	default:
+		return false, errUnavailable
+	}
 }
 
 func fingerprint(s string) []byte { sum := sha256.Sum256([]byte(s)); return sum[:] }
-func proof(id, code string) []byte {
-	mac := hmac.New(sha256.New, []byte(id))
-	mac.Write([]byte(code))
-	return mac.Sum(nil)
-}
 func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
 	phone := NormalizeMobile(raw)
 	addr, err := netip.ParseAddr(ip)
@@ -208,7 +243,7 @@ func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
 	if err != nil {
 		state = "failed"
 	} else {
-		digest = proof(id, code)
+		digest = []byte(code)
 	}
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
@@ -220,7 +255,7 @@ func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
 }
 
 func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) {
-	if len(id) != 64 || !fourDigits.MatchString(code) {
+	if len(id) != 64 {
 		return "", ErrInvalidChallenge
 	}
 	tx, err := c.pool.Begin(ctx)
@@ -229,21 +264,35 @@ func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) 
 	}
 	defer tx.Rollback(ctx)
 	var phone string
-	var digest []byte
-	err = tx.QueryRow(ctx, `SELECT r.phone,r.proof FROM code_call_settings s JOIN code_call_requests r ON r.revision=s.revision
- WHERE s.enabled AND r.id=$1 AND r.state='sent' AND r.attempts<3 AND r.created_at>now()-interval '3 minutes' FOR UPDATE OF r`, fingerprint(id)).Scan(&phone, &digest)
+	var digest, credential []byte
+	err = tx.QueryRow(ctx, `SELECT r.phone,r.proof,s.credential FROM code_call_settings s JOIN code_call_requests r ON r.revision=s.revision
+ WHERE s.enabled AND r.id=$1 AND r.state='sent' AND r.created_at>now()-interval '5 minutes' FOR UPDATE OF r`, fingerprint(id)).Scan(&phone, &digest, &credential)
 	if err != nil {
 		return "", ErrInvalidChallenge
 	}
-	if !hmac.Equal(proof(id, code), digest) {
-		if _, err = tx.Exec(ctx, "UPDATE code_call_requests SET attempts=attempts+1 WHERE id=$1", fingerprint(id)); err != nil {
+	var check callCheck
+	if json.Unmarshal(digest, &check) != nil || check.CheckID == "" {
+		return "", ErrInvalidChallenge
+	}
+	if check.NextPoll > time.Now().Unix() {
+		return "", errCallPending
+	}
+	confirmed, err := c.callStatus(ctx, check.CheckID, c.key(credential))
+	if err != nil {
+		return "", err
+	}
+	if !confirmed {
+		check.NextPoll = time.Now().Unix() + 4
+		raw, _ := json.Marshal(check)
+		if _, err = tx.Exec(ctx, "UPDATE code_call_requests SET proof=$2 WHERE id=$1", fingerprint(id), raw); err != nil {
 			return "", err
 		}
 		if err = tx.Commit(ctx); err != nil {
 			return "", err
 		}
-		return "", ErrInvalidChallenge
+		return "", errCallPending
 	}
+
 	if _, err = tx.Exec(ctx, "UPDATE code_call_requests SET state='used',proof=NULL WHERE id=$1", fingerprint(id)); err != nil {
 		return "", err
 	}
@@ -303,7 +352,13 @@ func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *CodeCall) {
 			writeAPIError(w, 503, "unavailable", "Звонок недоступен. Войдите по почте.")
 			return
 		}
-		writeJSON(w, 200, map[string]string{"challenge": id})
+		var raw []byte
+		var check callCheck
+		if err := c.pool.QueryRow(r.Context(), "SELECT proof FROM code_call_requests WHERE id=$1 AND state='sent'", fingerprint(id)).Scan(&raw); err != nil || json.Unmarshal(raw, &check) != nil {
+			writeAPIError(w, 503, "unavailable", "Не удалось получить номер для звонка")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"challenge": id, "call_phone": check.Phone, "call_phone2": check.Backup, "expires_in": 300})
 	})
 	mux.HandleFunc("POST /api/v1/auth/phone/complete", func(w http.ResponseWriter, r *http.Request) {
 		if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
@@ -319,8 +374,16 @@ func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *CodeCall) {
 			return
 		}
 		uid, err := c.verify(r.Context(), body.Challenge, body.Code)
+		if errors.Is(err, errCallPending) {
+			writeJSON(w, 202, map[string]string{"status": "pending"})
+			return
+		}
+		if errors.Is(err, errUnavailable) {
+			writeAPIError(w, 503, "unavailable", "Не удалось проверить звонок. Попробуйте ещё раз.")
+			return
+		}
 		if err != nil {
-			writeAPIError(w, 401, "invalid_code", "Код неверный или устарел")
+			writeAPIError(w, 401, "invalid_code", "Проверка истекла. Запросите новый номер для звонка.")
 			return
 		}
 		tokens, err := h.service.sessionForMethod(r.Context(), uid, r.UserAgent(), h.clientIP(r), "phone")
