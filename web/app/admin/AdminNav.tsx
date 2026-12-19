@@ -10,10 +10,10 @@ export function AdminNav({roles}:{roles:string[]}) {
     ['/admin/product','Обзор',owner],
     ['/admin/security','Безопасность',owner || roles.includes('security')],
     ['/admin/moderation','Модерация',owner || roles.some(role=>['moderator','senior_moderator','legal','security'].includes(role))],
-    ['/','Вернуться к чатам',true]
+    ['/','Вернуться в чат',true]
   ] as const;
   return <aside className="adminSidebar">
-    <a className="adminBrand" href="/admin">CHAT <span>Управление</span></a>
+    <a className="adminBrand" href="/admin">AIOSAY <span>Управление</span></a>
     <nav aria-label="Разделы управления">{links.map(([href,title,allowed])=>allowed &&
       <a key={href} href={href} aria-current={active===href?'page':undefined} className={active===href?'isActive':''}>{title}</a>)}</nav>
     <div className="adminRoles">{roles.map(role=><span key={role}>{role==='owner'?'Владелец':role}</span>)}</div>

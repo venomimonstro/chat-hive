@@ -11,10 +11,10 @@ export function AppShell({ children, active = 'Чаты', wide = false }: {
   return (
     <main className={`appShell coreShell ${wide ? 'appShell--wide' : ''}`}>
       <RealtimeBridge />
-      <section className={`appDevice ${wide ? 'appDevice--wide' : ''}`} aria-label="CHAT">
+      <section className={`appDevice ${wide ? 'appDevice--wide' : ''}`} aria-label="AIOSAY">
         <div className="coreTopbar">
-          <a className="coreBrand" href="/" aria-label="CHAT — chats">
-            <span className="coreBrandIcon">C</span><strong>CHAT</strong>
+          <a className="coreBrand" href="/" aria-label="AIOSAY — chats">
+            <span className="coreBrandIcon">A</span><strong>AIOSAY</strong>
             <span className="coreBrandBeta">beta</span>
           </a>
           <div className="coreTopActions">

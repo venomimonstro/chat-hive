@@ -343,7 +343,18 @@ func (h *HTTPHandler) currentSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, session)
+	// Navigation is not authorization: admin routes still enforce roles and passkey step-up.
+	adminEntry := false
+	if store, ok := h.service.store.(*PostgresStore); ok {
+		_ = store.pool.QueryRow(r.Context(), `SELECT
+   EXISTS(SELECT 1 FROM admin_users WHERE user_id=$1::uuid AND status='active')
+   OR EXISTS(SELECT 1 FROM user_identities WHERE user_id=$1::uuid AND provider='email'
+    AND verified_at IS NOT NULL AND email_normalized=$2)`, session.UserID, "lisencko.art@yandex.ru").Scan(&adminEntry)
+	}
+	writeJSON(w, http.StatusOK, struct {
+		AuthenticatedSession
+		AdminEntry bool `json:"admin_entry"`
+	}{session, adminEntry})
 }
 
 func (h *HTTPHandler) listSessions(w http.ResponseWriter, r *http.Request) {

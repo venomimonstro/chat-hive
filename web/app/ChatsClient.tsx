@@ -1,5 +1,6 @@
 'use client';
 
+import {AdminEntry} from '../components/AdminEntry';
 import {savePrivate,readPrivate} from '../lib/tabVault';
 import {Favorites} from '../components/Favorites';
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1009,6 +1010,7 @@ export function ChatsClient() {
     <AppShell active="Чаты" wide>
       <div className={`messenger ${selected || folder==='favorites' ? 'hasConversation' : ''}`}>
         <section className="conversationListPane">
+          <div className="workspaceBrand"><a href="/" aria-label="AIOSAY — чаты"><span>A</span><strong>AIOSAY</strong></a><AdminEntry/></div>
           <header className="hiveBar">
             <IconButton aria-label={en ? 'Menu' : 'Меню'} aria-expanded={menu} onClick={() => setMenu(!menu)}><ChatIcon name={menu ? 'close':'menu'}/></IconButton>
             <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K"/></label>
@@ -1020,7 +1022,7 @@ export function ChatsClient() {
             <button aria-pressed={folder==='people'} onClick={()=>setFolder('people')}>{en?'People':'Люди'}</button>
             <button aria-pressed={folder==='favorites'} onClick={()=>{chooseChat(null);setFolder('favorites')}}>{en?'Saved':'Избранное'}</button>
           </nav>
-          <div className="listTitle"><h1>{t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
+          <div className="listTitle"><h1>{folder==="people"?(en?"People":"Личные диалоги"):t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
           {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
           <nav className="folders">{[['all',en?'All':'Все'],...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
