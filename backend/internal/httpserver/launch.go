@@ -116,6 +116,9 @@ func coreAPIAllowed(method, path string) bool {
 		case len(fragments) == 3 && fragments[1] == "email" &&
 			(fragments[2] == "start" || fragments[2] == "complete"):
 			return match(http.MethodPost)
+		case len(fragments) == 3 && fragments[1] == "password" &&
+			(fragments[2] == "login" || fragments[2] == "complete"):
+			return match(http.MethodPost)
 		case len(fragments) == 3 && fragments[1] == "yandex" &&
 			(fragments[2] == "start" || fragments[2] == "callback"):
 			return match(http.MethodGet)

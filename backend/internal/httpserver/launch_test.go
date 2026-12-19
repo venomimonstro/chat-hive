@@ -10,7 +10,8 @@ func TestCoreLaunchRouteAllowlist(t *testing.T) {
 	allow := []struct{ method, path string }{
 		{"POST", "/api/v1/groups"}, {"GET", "/api/v1/groups/id/members"}, {"POST", "/api/v1/groups/join"}, {"PUT", "/api/v1/admin/group-policy"}, {"POST", "/api/v1/me/marks"},
 		{"GET", "/health/ready"}, {"GET", "/api/v1/auth/session"},
-		{"POST", "/api/v1/auth/email/start"}, {"POST", "/api/v1/auth/refresh"},
+		{"POST", "/api/v1/auth/email/start"}, {"POST", "/api/v1/auth/email/complete"}, {"POST", "/api/v1/auth/refresh"},
+		{"POST", "/api/v1/auth/password/login"}, {"POST", "/api/v1/auth/password/complete"},
 		{"GET", "/api/v1/admin/me"}, {"POST", "/api/v1/admin/control"}, {"PUT", "/api/v1/notifications/push-subscription"}, {"GET", "/api/v1/notifications/key"},
 		{"GET", "/api/v1/admin/integrations/smsru"}, {"PUT", "/api/v1/admin/integrations/smsru"},
 		{"GET", "/api/v1/auth/phone"}, {"POST", "/api/v1/auth/phone/start"}, {"POST", "/api/v1/auth/phone/complete"},
@@ -43,6 +44,8 @@ func TestCoreLaunchRouteAllowlist(t *testing.T) {
 		{"POST", "/api/v1/admin/security/alerts/17/approve"},
 		{"GET", "/api/v1/admin/moderation/hidden-data"},
 		{"POST", "/api/v1/auth/unexpected/future"},
+		{"GET", "/api/v1/auth/password/login"}, {"GET", "/api/v1/auth/password/complete"},
+		{"POST", "/api/v1/auth/password/reset"}, {"POST", "/api/v1/auth/password/complete/extra"},
 		{"GET", "/api/v1/auth/refresh"},
 		{"POST", "/api/v1/auth/email/start/extra"},
 		{"GET", "/api/v1/auth/session/secrets"},
@@ -76,5 +79,22 @@ func TestCoreLaunchBlocksWithoutCallingHandlers(t *testing.T) {
 	handler.ServeHTTP(ok, httptest.NewRequest("GET", "/api/v1/chats", nil))
 	if ok.Code != http.StatusNoContent || calls != 1 {
 		t.Fatal("allowed messenger route failed")
+	}
+}
+
+func TestCoreLaunchPasswordRoutesReachHandlers(t *testing.T) {
+	mux := http.NewServeMux()
+	for _, path := range []string{"/api/v1/auth/password/login", "/api/v1/auth/password/complete"} {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+		})
+	}
+	handler := coreLaunchMiddleware(true, mux)
+	for _, path := range []string{"/api/v1/auth/password/login", "/api/v1/auth/password/complete"} {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest(http.MethodPost, path, nil))
+		if res.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected handler response, got %d: %s", path, res.Code, res.Body.String())
+		}
 	}
 }

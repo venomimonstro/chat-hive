@@ -5,6 +5,8 @@ RUN apk add --no-cache ca-certificates tzdata
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+# Migrations are read by the unprivileged runtime, even after a restrictive checkout umask.
+RUN chmod 0755 /src/migrations && chmod 0644 /src/migrations/*.sql
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/chat-api ./cmd/api \
  && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/chat-migrate ./cmd/migrate \
  && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/chat-adminctl ./cmd/adminctl
