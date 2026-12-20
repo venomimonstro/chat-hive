@@ -13,10 +13,11 @@ export default function Control(){
  const read=!!names[action];
  if(!['users','audit','terms'].includes(action)&&reason.trim().length<5){note('Укажите причину действия или проверки, минимум 5 символов');return}
  if(action==='deleted'&&prompt('Для логического удаления введите УДАЛИТЬ')!=='УДАЛИТЬ')return;
- if(['suspended','active','removeTerm'].includes(action)&&!confirm('Подтвердить действие?'))return;
+ if(action==='contacts'&&!confirm('Подтверждаете владение новыми контактами? Пароль будет сброшен, все сессии завершены.'))return;
+ if(['suspended','active','removeTerm','resetPassword','revokeSessions'].includes(action)&&!confirm('Подтвердить действие?'))return;
  wait(true);note('');
  try{
- const result=await chatTool<Row[]>('admin/control',{action,target:id,query:q,reason,offset:start,...(action==='create'||action==='edit'?{name:account?.name,username:account?.username,email:account?.email}: {})});
+ const result=await chatTool<Row[]>('admin/control',{action,target:id,query:q,reason,offset:start,...(action==='create'||action==='edit'?{name:account?.name,username:account?.username,email:account?.email}: action==='contacts'?{email:account?.newEmail||'',phone:account?.newPhone||'',confirmContacts:true}: {})});
  if(read){show(action);list(result);page(start);select(id);search(q)}
  else{
  edit(undefined);note('Изменение сохранено');
@@ -36,17 +37,18 @@ export default function Control(){
  <label>Основание проверки или изменения<input maxLength={160} placeholder="Например, обращение №123" value={reason} onChange={e=>why(e.target.value)}/></label>
  <h2>{names[view]}</h2>
  <form onSubmit={e=>{e.preventDefault();void run()}}>
- {['users','messages','terms'].includes(view)&&<input placeholder={view==='users'?'Имя, ник, ID или точная почта':view==='terms'?'Слово или фраза от 3 символов':'Слово или фраза от 3 символов'} value={query} onChange={e=>search(e.target.value)} maxLength={100}/>}
+ {['users','messages','terms'].includes(view)&&<input placeholder={view==='users'?'Имя, ник, ID, почта или телефон':view==='terms'?'Слово или фраза от 3 символов':'Слово или фраза от 3 символов'} value={query} onChange={e=>search(e.target.value)} maxLength={100}/>}
  {view==='terms'?<button type="button" onClick={()=>run('addTerm')}>Добавить правило</button>:<button type="submit">{restricted?'Открыть результаты':'Найти'}</button>}
  {view==='users'&&<button type="button" onClick={()=>edit({})}>Добавить аккаунт</button>}
  </form>
  {view==='terms'&&<p>Правила действуют на новые и изменённые сообщения. Совпадение направляется на ручную проверку.</p>}
  {account&&<article><h3>{account.id?'Изменить профиль':'Новый пользователь'}</h3>
  {(['name','username',...(account.id?[]:['email'])]).map(k=><label key={k}>{k==='name'?'Имя':k==='username'?'Ник без @':'Почта для первого входа'}<input value={account[k]||''} onChange={e=>edit({...account,[k]:e.target.value})}/></label>)}
- <button onClick={()=>run(account.id?'edit':'create',account.id||'')}>Сохранить</button><button onClick={()=>edit(undefined)}>Отмена</button></article>}
+ <button onClick={()=>run(account.id?'edit':'create',account.id||'')}>Сохранить профиль</button>
+ {account.id&&<><h3>Контакты и доступ</h3><p>Почта: {account.email||'Не указана'} · Телефон: {account.phone||'Не указан'}</p><label>Новая почта (пусто — без изменений)<input type="email" value={account.newEmail||''} onChange={e=>edit({...account,newEmail:e.target.value})}/></label><label>Новый телефон (пусто — без изменений)<input type="tel" value={account.newPhone||''} onChange={e=>edit({...account,newPhone:e.target.value})}/></label><p>Меняйте контакты только после проверки владельца. Смена сбрасывает пароль и завершает сессии.</p><button disabled={!account.newEmail&&!account.newPhone} onClick={()=>run('contacts',account.id)}>Подтвердить и заменить контакты</button><button onClick={()=>run('resetPassword',account.id)}>Сбросить пароль</button><button onClick={()=>run('revokeSessions',account.id)}>Завершить все сессии</button></>}<button onClick={()=>edit(undefined)}>Отмена</button></article>}
  <p role="status">{busy?'Загрузка…':notice||(!rows.length?'Нет открытых результатов':'')}</p>
  {rows.map((r,i)=><article key={i}>
- {view==='users'?<><strong>{r.name||'Без профиля'} {r.username&&'@'+r.username}</strong><small>{r.status} · {r.id}</small>
+ {view==='users'?<><strong>{r.name||'Без профиля'} {r.username&&'@'+r.username}</strong><small>{r.status} · {r.id}</small><small>{r.email||'Без почты'} · {r.phone||'Без телефона'}</small>
  <button onClick={()=>run('dialogs',r.id,'')}>Диалоги</button>
  {!r.protected&&r.status!=='deleted'&&<><button onClick={()=>{edit(r);window.scrollTo(0,0)}}>Изменить</button><button onClick={()=>run(r.status==='active'?'suspended':'active',r.id)}>{r.status==='active'?'Заблокировать':'Разблокировать'}</button><button onClick={()=>run('deleted',r.id)}>Удалить</button></>}</>:
  view==='terms'?<>{r.term} <button onClick={()=>run('removeTerm','',r.term)}>Убрать</button></>:
