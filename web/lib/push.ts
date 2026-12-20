@@ -43,9 +43,10 @@ export async function enablePush(ask=true) {
   const permission = ask ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') throw new Error('Разрешение на уведомления не выдано');
   const keyResponse=await authRequest('/api/v1/notifications/key',{method:'GET'});
-  if(!keyResponse?.ok)throw Error('Требуется авторизация');
+  if(!keyResponse?.ok)throw Error(keyResponse?.status===401?'Требуется авторизация':'Сервер push-уведомлений недоступен');
   const keyData=await keyResponse.json();
   const publicKey=keyData.key;
+  if(typeof publicKey!=='string'||!publicKey)throw Error('На сервере не настроен ключ push-уведомлений');
   const registration = await Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Обновите страницу')),10000))]);
   let subscription = await registration.pushManager.getSubscription();
   const existing=subscription?.options.applicationServerKey;
@@ -60,6 +61,7 @@ export async function enablePush(ask=true) {
     });
   }
   const json = subscription.toJSON();
+  if(!json.keys?.p256dh||!json.keys?.auth)throw Error('Браузер не создал ключи подписки. Повторите подключение.');
   const response = await authRequest('/api/v1/notifications/push-subscription', {
     method: 'PUT',
     body: JSON.stringify({ endpoint: subscription.endpoint, keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' } })
