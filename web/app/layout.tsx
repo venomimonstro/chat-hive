@@ -16,6 +16,8 @@ export const metadata: Metadata = {
   title: 'AIOSAY — Личные сообщения',
   description: 'Лёгкий и безопасный мессенджер для личной переписки.',
   manifest: '/manifest.webmanifest',
+  appleWebApp: { capable: true, title: 'AIOSAY', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
   icons: { icon: '/icon.svg', apple: '/pwa-192.png' }
 };
 
