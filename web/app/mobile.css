@@ -243,3 +243,19 @@
 
 .stickerTabs{display:flex;gap:4px;padding:6px;overflow-x:auto}.stickerTabs button{flex:1;white-space:nowrap;min-height:38px;border:0;border-radius:10px;background:transparent;color:var(--color-text)}.stickerTabs button[aria-pressed=true]{background:var(--color-accent-soft)}
 .stickerGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:5px;padding:8px;max-height:210px;overflow:auto}.stickerGrid button{border:0;background:transparent;padding:4px;min-width:0}.aioSticker{display:block;width:100%;height:auto}.chatSticker{display:block;width:132px;max-width:100%}.aioStickerMotion{transform-origin:64px 105px}.aioStickerAnimated .aioStickerMotion{animation:aioStickerBounce 1.8s ease-in-out 3}@keyframes aioStickerBounce{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-7px) rotate(-6deg)}50%{transform:translateY(0) scale(1.05,.94)}75%{transform:translateY(-4px) rotate(5deg)}}@media(prefers-reduced-motion:reduce){.aioStickerAnimated .aioStickerMotion{animation:none}}
+
+/* Final mobile viewport contract: only timeline/content scrolls. */
+@media(max-width:820px){
+ .coreShell,.coreShell.appShell--wide{position:fixed;top:var(--aio-visible-top,0px);left:0;right:0;bottom:auto;height:var(--aio-visible-height,100dvh);min-height:0;max-height:none;overflow:hidden;overscroll-behavior:none}
+ .coreShell .appDevice,.coreShell .appDevice--wide{height:100%;min-height:0;max-height:100%;margin:0;flex:1 1 0%;overflow:hidden}
+ .coreShell .appContent{flex:1 1 0%;min-height:0;max-height:none}
+ .coreShell .messenger{height:100%;min-height:0;max-height:100%;box-sizing:border-box;overflow:hidden}
+ .coreShell .messenger .conversationPane,.coreShell .messenger .conversationListPane{height:100%;min-height:0;max-height:100%;box-sizing:border-box;overflow:hidden}
+ .coreShell .messenger.hasConversation .conversationPane{display:flex;flex-direction:column}
+ .coreShell .messenger .messageList,.coreShell .messenger .chatList{flex:1 1 0%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+ .coreShell .messenger .messageComposer{position:relative;bottom:auto;flex:0 0 auto;box-sizing:border-box;margin-bottom:0;z-index:5}
+ .coreShell .appNav{flex:0 0 auto;position:relative;bottom:auto}
+ .coreShell[data-keyboard=true] .messenger .conversationPane{padding-bottom:6px}
+ .coreShell[data-keyboard=true] .appNav{margin-bottom:4px}
+ .coreShell .messenger .emojiPanel{max-height:35%;overflow:auto}
+}
