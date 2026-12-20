@@ -1,6 +1,6 @@
 // Shared, auditable policy for the deliberately small first commercial release.
 const pages = new Set([
- '/', '/login', '/welcome', '/onboarding', '/me', '/requests',
+ '/contacts', '/settings', '/', '/login', '/welcome', '/onboarding', '/me', '/requests',
  '/settings/profile', '/settings/traffic', '/settings/security', '/settings/language'
 ]);
 export function corePageAllowed(path: string): boolean {

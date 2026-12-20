@@ -33,7 +33,7 @@ export default function AccountPage() {
     } catch(e){setError(e instanceof Error?e.message:t.accountError);setBusy(false)}
   }
   return <AppShell active="Я">
-    <section className="coreSettings">
+    <section className="coreSettings profileScreen">
       <a href="/" className="coreBack">← {t.chats}</a>
       <h1>{t.account}</h1>
       {loading ? <p>{t.loading}</p>: null}
@@ -42,6 +42,8 @@ export default function AccountPage() {
           <div className="coreAccountAvatar" aria-hidden="true">{profile.display_name.slice(0,1).toUpperCase()}</div>
           <div><strong>{profile.display_name}</strong><span>@{profile.username}</span></div>
         </div>
+        <div className="profileActions"><a href="/settings/profile">Изменить профиль</a><a href="/settings">Настройки</a></div>
+        <div className="profileFacts"><div><strong>@{profile.username}</strong><span>Имя пользователя</span></div>{profile.bio&&<div><strong>{profile.bio}</strong><span>О себе</span></div>}</div>
         <div className="coreSettingsList">
           <a href="/settings/profile"><span>◯</span>{t.editProfile}<b aria-hidden="true">›</b></a>
           <a href="/settings/language"><span>文</span>{t.language}<b aria-hidden="true">›</b></a>
