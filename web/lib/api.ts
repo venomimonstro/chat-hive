@@ -175,7 +175,7 @@ export function setAccessToken(token: string | null, user='') {
   if (activeUser !== nextUser || (!token && memoryAccessToken)) accountEpoch++;
   activeUser = nextUser;
   if(typeof window!=='undefined' && typeof navigator!=='undefined' && 'serviceWorker' in navigator) {
-    void navigator.serviceWorker.getRegistration().then(r=>r?.active?.postMessage({type:'account',user_id:nextUser})).catch(()=>{});
+    void navigator.serviceWorker.getRegistration().then(r=>{if(activeUser===nextUser)r?.active?.postMessage({type:'account',user_id:nextUser})}).catch(()=>{});
   }
   if(!token){try{for(const k of Object.keys(sessionStorage))if(k.startsWith('hive.vault.'))sessionStorage.removeItem(k);sessionStorage.removeItem("hive.photo.key");indexedDB.deleteDatabase("hive.photos")}catch{}}
   const changed = memoryAccessToken !== token;
@@ -207,16 +207,20 @@ export async function request(path: string, init: RequestInit = {}, retry = true
       /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path.split('?')[0])) {
     throw new Error('Недопустимый адрес API');
   }
+  const initialEpoch = accountEpoch;
+  const initialOwner = activeUser;
   // A new document/tab has no in-memory token. Restore the persistent
   // HttpOnly cookie before sending concurrent requests with empty credentials.
   if (retry && !getAccessToken() && path !== '/api/v1/auth/refresh') {
     const restored = await refreshSession();
+    if (initialOwner && initialEpoch !== accountEpoch) throw new Error('Сеанс изменился');
     // A second tab may rotate access again before this request reaches the API.
     // Permit one normal 401 recovery after a successful cold restoration.
     return request(path, init, !!restored);
   }
   if(retry && getAccessToken() && accessExpiry && Date.now() >= accessExpiry - 30000 && path !== '/api/v1/auth/refresh'){
     await refreshSession();
+    if (initialEpoch !== accountEpoch) throw new Error('Сеанс изменился');
   }
   const epoch = accountEpoch;
   const headers = new Headers(init.headers);
@@ -247,6 +251,7 @@ export async function request(path: string, init: RequestInit = {}, retry = true
       return response;
     }
     const refreshed = await refreshSession();
+    if (epoch !== accountEpoch) throw new Error('Сеанс изменился');
     if (refreshed && refreshed.access_token === getAccessToken()) return request(path, init, false);
   }
   return response;
@@ -308,6 +313,7 @@ export function refreshSession(): Promise<SessionPayload | null> {
   if (pendingRefresh) return pendingRefresh;
   const expectedGeneration = credentialGeneration;
   const rotate = async (): Promise<SessionPayload | null> => {
+    if (credentialGeneration !== expectedGeneration) return null;
     const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
       method: 'POST', credentials: 'include', redirect: 'error', headers: { Accept: 'application/json' }, cache: 'no-store'
@@ -555,6 +561,7 @@ export async function confirmCall(challenge: string, code = "") {
   if (res.status === 202) return false;
   const session=await res.json();
   setAccessToken(session.access_token,session.user_id);
+  accessExpiry = Date.parse(session.access_expires_at) || 0;
   signalSessionBoundary();
   return true;
 }
