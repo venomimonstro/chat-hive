@@ -349,7 +349,12 @@ export function ChatsClient() {
 
   useEffect(() => {
     let mounted = true;
-    void getCurrentSession()
+    let running=false, ready=false, timer=0, attempts=0;
+    const bootstrap=()=>{
+      if(!mounted||running||ready||!navigator.onLine)return;
+      running=true;
+      window.clearTimeout(timer);
+      void getCurrentSession()
       .then(async (session) => {
         if (!mounted) return;
         if (!session) {
@@ -367,6 +372,7 @@ export function ChatsClient() {
         void flushOutbox();
         const items = await listChats();
         if (!mounted || accountRef.current !== session.user_id) return;
+        ready=true;setListFailed(false);
         setChats(items);
         setMoreChats(items.length === 50);
         const requested = new URLSearchParams(window.location.search).get('chat');
@@ -383,9 +389,13 @@ export function ChatsClient() {
           }
         }
       })
-      .catch(() => { if (mounted) setListFailed(true); })
-      .finally(() => { if (mounted) setLoading(false); });
-    return () => { mounted = false; };
+      .catch(() => { if (mounted) {setListFailed(true);if(!ready)timer=window.setTimeout(bootstrap,Math.min(30000,1000*2**Math.min(attempts++,5)));} })
+      .finally(() => { running=false;if (mounted) setLoading(false); });
+    };
+    const resume=()=>{if(!document.hidden)bootstrap()};
+    if(!navigator.onLine){setListFailed(true);setLoading(false)}else bootstrap();
+    window.addEventListener('online',resume);window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',resume);
+    return () => { mounted = false;window.clearTimeout(timer);window.removeEventListener('online',resume);window.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume); };
   }, []);
 
   useEffect(() => {
