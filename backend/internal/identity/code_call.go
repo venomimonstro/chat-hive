@@ -212,10 +212,10 @@ func (c *CodeCall) start(ctx context.Context, raw, ip string, link ...string) (s
 	}
 	var allowed bool
 	err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE created_at>=date_trunc('day',now(),'Europe/Moscow')) < $3::int
- AND count(*) FILTER(WHERE phone=$1 AND created_at>=now()-interval '60 seconds')=0
- AND count(*) FILTER(WHERE phone=$1 AND created_at>=now()-interval '1 hour')<3
- AND count(*) FILTER(WHERE phone=$1 AND created_at>=now()-interval '24 hours')<6
- AND count(*) FILTER(WHERE source_ip=$2::inet AND created_at>=now()-interval '1 hour')<10
+ AND count(*) FILTER(WHERE phone=$1 AND created_at>=now()-interval '30 seconds')=0
+ AND count(*) FILTER(WHERE phone=$1 AND created_at>=now()-interval '1 hour')<10
+ AND count(*) FILTER(WHERE phone=$1 AND created_at>=now()-interval '24 hours')<30
+ AND count(*) FILTER(WHERE source_ip=$2::inet AND created_at>=now()-interval '1 hour')<50
  FROM code_call_requests`, phone, ip, limit).Scan(&allowed)
 	if err != nil {
 		return "", err
