@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {ChatIcon} from './ChatIcon';
-import type { ReactNode } from 'react';
+import {useEffect,useRef,type ReactNode} from 'react';
 import { RealtimeBridge } from './RealtimeBridge';
 import { useLanguage } from '../lib/language';
 
@@ -13,8 +13,30 @@ export function AppShell({ children, active = 'Чаты', wide = false }: {
   const { t,language } = useLanguage();
   const path=usePathname();
   const en=language==='en';
+  const shell=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const node=shell.current;if(!node)return;
+    const viewport=window.visualViewport;
+    let frame=0;
+    const sync=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        if(!window.matchMedia('(max-width:820px)').matches|| (viewport&&Math.abs(viewport.scale-1)>.05)){
+          node.style.removeProperty('--aio-visible-height');node.style.removeProperty('--aio-visible-top');return;
+        }
+        node.style.setProperty('--aio-visible-height',Math.round(viewport?.height||window.innerHeight)+'px');
+        node.style.setProperty('--aio-visible-top',Math.max(0,Math.round(viewport?.offsetTop||0))+'px');
+        node.dataset.keyboard=String(Boolean(viewport&&window.innerHeight-viewport.height>100));
+      });
+    };
+    sync();
+    viewport?.addEventListener('resize',sync);viewport?.addEventListener('scroll',sync);
+    window.addEventListener('resize',sync);window.addEventListener('pageshow',sync);
+    document.addEventListener('visibilitychange',sync);document.addEventListener('focusin',sync);document.addEventListener('focusout',sync);
+    return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener('resize',sync);viewport?.removeEventListener('scroll',sync);window.removeEventListener('resize',sync);window.removeEventListener('pageshow',sync);document.removeEventListener('visibilitychange',sync);document.removeEventListener('focusin',sync);document.removeEventListener('focusout',sync)};
+  },[]);
   return (
-    <main className={`appShell coreShell ${wide ? 'appShell--wide' : ''}`}>
+    <main ref={shell} className={`appShell coreShell ${wide ? 'appShell--wide' : ''}`}>
       <RealtimeBridge />
       <section className={`appDevice ${wide ? 'appDevice--wide' : ''}`} aria-label="AIOSAY">
         <div className="coreTopbar">
