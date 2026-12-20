@@ -244,7 +244,7 @@
  .coreShell .messenger .messageComposer{position:relative;bottom:auto;flex:0 0 auto;box-sizing:border-box;margin-bottom:0;z-index:5}
  .coreShell .appNav{flex:0 0 auto;position:relative;inset:auto;box-sizing:border-box;margin-bottom:max(8px,env(safe-area-inset-bottom));z-index:20}
  .coreShell .messenger .conversationHeader,.coreShell .messenger .composerContext{flex:none}
- .coreShell .messenger .messageComposer textarea,.coreShell .messenger .savedComposer textarea{max-height:min(120px,calc(var(--aio-visible-height,100dvh) * .22));box-sizing:border-box}
+ .coreShell .messenger .messageComposer textarea,.coreShell .messenger .savedComposer textarea{max-height:clamp(44px,calc(var(--aio-visible-height,100dvh) * .22),120px);box-sizing:border-box}
  .coreShell .messenger .savedConversation>.savedComposer{flex:none}
  .coreShell[data-keyboard=true] .messenger .emojiPanel{max-height:22%}
  .coreShell[data-keyboard=true] .messenger .conversationPane{padding-bottom:6px}
@@ -254,3 +254,15 @@
 
 @media(max-width:820px) and (display-mode:standalone){.coreShell,.coreShell.appShell--wide{padding-top:env(safe-area-inset-top,0px)}}
 @media(max-width:820px){.coreShell[data-keyboard=true] .coreTopbar{display:none}.coreShell[data-keyboard=true] .messenger .conversationHeader{min-height:48px}.coreShell[data-keyboard=true] .messenger .conversationPane{padding-top:4px}}
+
+/* Compact viewport: preserve the send row even with multiline drafts and panels. */
+@media(max-width:820px){
+ .coreShell .messenger .messageComposer{min-width:0;grid-template-columns:44px 44px minmax(0,1fr) 44px}
+ .coreShell .messenger .messageComposer textarea{width:100%;min-width:0}
+ .coreShell .messenger .messageList>.messageRow{flex-shrink:0}
+ .coreShell .messenger .emojiPanel{min-height:0;flex:0 1 auto;overscroll-behavior:contain}
+ .coreShell .messenger .composerContext{box-sizing:border-box;max-width:100%}
+ .coreShell[data-keyboard=true] .appNav{display:none}
+ .coreShell[data-keyboard=true] .messenger .emojiPanel{max-height:22%;overflow:auto}
+ .coreShell[data-keyboard=true] .messenger .messageComposer textarea{max-height:clamp(44px,calc(var(--aio-visible-height,100dvh) * .18),96px)}
+}
