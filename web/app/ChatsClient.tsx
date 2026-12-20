@@ -435,6 +435,7 @@ export function ChatsClient() {
     };
     window.addEventListener('chat:connection', onConnection);
     window.addEventListener('online', onForeground);
+    window.addEventListener('pageshow', onForeground);
     document.addEventListener('visibilitychange', onForeground);
     // Realtime events refresh immediately. Without a socket, REST is the
     // recovery path; periodically reconcile even when connected.
@@ -449,6 +450,7 @@ export function ChatsClient() {
     return () => {
       window.removeEventListener('chat:connection', onConnection);
       window.removeEventListener('online', onForeground);
+      window.removeEventListener('pageshow', onForeground);
       document.removeEventListener('visibilitychange', onForeground);
       window.clearInterval(fast);
       window.clearInterval(reconcile);
@@ -566,6 +568,7 @@ export function ChatsClient() {
     };
     document.addEventListener('visibilitychange', resync);
     window.addEventListener('online', resync);
+    window.addEventListener('pageshow', resync);
     window.addEventListener('chat:connection', onConnection);
 
     return () => {
@@ -573,6 +576,7 @@ export function ChatsClient() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', resync);
       window.removeEventListener('online', resync);
+      window.removeEventListener('pageshow', resync);
       window.removeEventListener('chat:connection', onConnection);
     };
   }, [selected?.chat_id, userId]);
