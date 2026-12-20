@@ -5,6 +5,7 @@ const LEGACY_ACCESS_KEY = 'chat_access_token';
 // Access tokens are kept only in JS memory; session persistence uses the
 // HttpOnly, Secure and SameSite=Strict rotating refresh cookie.
 let memoryAccessToken: string | null = null;
+let accessExpiry = 0;
 let legacyPurged = false;
 function purgeLegacyToken() {
   if (legacyPurged || typeof window === 'undefined') return;
@@ -151,11 +152,19 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     const channel = new BroadcastChannel(sessionSignal);
     channel.onmessage = event => { if (event.data === 'reset') reset(); };
   } catch {}
+  const resumeSession = () => {
+    if(document.hidden || !navigator.onLine || !memoryAccessToken) return;
+    if(accessExpiry && Date.now() >= accessExpiry - 60000) void refreshSession().catch(()=>undefined);
+  };
+  window.addEventListener('online',resumeSession);
+  document.addEventListener('visibilitychange',resumeSession);
   window.addEventListener('pageshow', event => {
+    resumeSession();
     if (event.persisted) {
       sessionLookup = null;
       sessionUntil = 0;
-      void getCurrentSession().then(session => { if (!session && memoryAccessToken) setAccessToken(null); }).catch(() => undefined);
+      const generation=credentialGeneration;
+      void getCurrentSession().then(session => { if (!session && memoryAccessToken && generation===credentialGeneration) setAccessToken(null); }).catch(() => undefined);
     }
   });
 }
@@ -172,6 +181,7 @@ export function setAccessToken(token: string | null, user='') {
   const changed = memoryAccessToken !== token;
   credentialGeneration += 1;
   memoryAccessToken = token;
+  accessExpiry = 0;
   sessionLookup = null;
   sessionUntil = 0;
   sessionGeneration = -1;
@@ -204,6 +214,9 @@ export async function request(path: string, init: RequestInit = {}, retry = true
     // A second tab may rotate access again before this request reaches the API.
     // Permit one normal 401 recovery after a successful cold restoration.
     return request(path, init, !!restored);
+  }
+  if(retry && getAccessToken() && accessExpiry && Date.now() >= accessExpiry - 30000 && path !== '/api/v1/auth/refresh'){
+    await refreshSession();
   }
   const epoch = accountEpoch;
   const headers = new Headers(init.headers);
@@ -259,6 +272,7 @@ export async function completeEmailLogin(token: string, email = ""): Promise<Ses
   if (!response.ok) throw new Error(await parseError(response));
   const payload = await response.json() as SessionPayload;
   setAccessToken(payload.access_token,payload.user_id);
+    accessExpiry = Date.parse(payload.access_expires_at) || 0;
   signalSessionBoundary();
   return payload;
 }
@@ -268,6 +282,7 @@ async function passwordAuth(path: string, body: Record<string,string>): Promise<
   if (!response.ok) throw new Error(await parseError(response));
   const payload = await response.json() as SessionPayload;
   setAccessToken(payload.access_token,payload.user_id);
+    accessExpiry = Date.parse(payload.access_expires_at) || 0;
   signalSessionBoundary();
   return payload;
 }
@@ -316,6 +331,7 @@ export function refreshSession(): Promise<SessionPayload | null> {
       return null;
     }
     setAccessToken(payload.access_token,payload.user_id);
+    accessExpiry = Date.parse(payload.access_expires_at) || 0;
     return payload;
   };
   // Refresh cookies rotate on every request. An in-memory promise protects
