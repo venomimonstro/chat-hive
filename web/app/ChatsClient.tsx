@@ -129,6 +129,7 @@ export function ChatsClient() {
   const draftVersion = useRef(0);
   const [away, setAway] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [details,setDetails]=useState(false);
   const en = language === 'en';
   const readThrough = useRef(new Map<string,number>());
   const pendingSync = useRef(new Set<string>());
@@ -157,7 +158,7 @@ export function ChatsClient() {
     // React effects run after render. Update the guard synchronously so
     // responses from the previous conversation cannot mutate the new view.
     openLibrary(false);setLabel("");setAway(false);find(false);pick(false);share(null);
-    setMenu(false);
+    setMenu(false);setDetails(false);
     draftVersion.current++;
     const oldID = selectedIdRef.current;
     if (oldID && !editing) draftsRef.current.set(oldID, draft);
@@ -445,6 +446,7 @@ export function ChatsClient() {
         event.preventDefault();
         searchInputRef.current?.focus();
       } else if (event.key === 'Escape') {
+        setDetails(false);
         setMenu(false);pick(false);find(false);share(null);openLibrary(false);panel('');
         if (activeActions) setActiveActions('');
         if (showNewChat) setShowNewChat(false);
@@ -1008,7 +1010,7 @@ export function ChatsClient() {
 
   return (
     <AppShell active="Чаты" wide>
-      <div className={`messenger ${selected || folder==='favorites' ? 'hasConversation' : ''}`}>
+      <div className={`messenger ${selected || folder==='favorites' ? 'hasConversation' : ''} ${details&&selected?'hasDetails':''}`}>
         <section className="conversationListPane">
           <div className="workspaceBrand"><a href="/" aria-label="AIOSAY — чаты"><span>A</span><strong>AIOSAY</strong></a><AdminEntry/></div>
           <header className="hiveBar">
@@ -1067,7 +1069,7 @@ export function ChatsClient() {
               <header className="conversationHeader" data-tone={(chatName(selected).codePointAt(0) ?? 0)%6}>
                 <IconButton className="conversationBack" type="button" aria-label={t.back} onClick={() => history.state?.hiveChat ? history.back() : chooseChat(null)}><ChatIcon name="back"/></IconButton>
                 <Avatar name={chatName(selected)} size="sm" />
-                <div className="conversationIdentity" title={chatName(selected)}><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</div>
+                <button type="button" className="conversationIdentity peerDetailsTrigger" aria-expanded={details} onClick={()=>setDetails(!details)} title={chatName(selected)}><strong>{chatName(selected)}</strong>{selected.peer_username ? <span>@{selected.peer_username}</span> : null}</button>
                 <IconButton aria-label="Информация и избранное" onClick={()=>{setLabel(folders?.[current]||'');openLibrary(!library);find(false);panel('')}}><svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">{[4,11,18].map(y=><circle key={y} cx="11" cy={y} r="2"/>)}</svg></IconButton>
                 <IconButton aria-label={en?'Search chat' :'Поиск по чату'} onClick={()=>{openLibrary(false);panel('');find(!finding)}}><ChatIcon name="search"/></IconButton>
                 <span className="connectionStatus"  title={networkOnline ? '' : 'Offline'}>{networkOnline ? '' : (language === 'en' ? 'Offline' : 'Нет сети')}</span>
@@ -1212,6 +1214,15 @@ export function ChatsClient() {
             </>
           )}
         </section>
+        {details&&selected&&<aside className="peerDetails" aria-label={en?'Conversation details':'Информация о собеседнике'}>
+          <header><strong>{en?'Conversation':'Собеседник'}</strong><button type="button" onClick={()=>setDetails(false)} aria-label={en?'Close details':'Закрыть информацию'}>×</button></header>
+          <Avatar name={chatName(selected)}/>
+          <h2>{chatName(selected)}</h2>
+          {selected.peer_username&&<p>@{selected.peer_username}</p>}
+          <a href={selected.peer_username?'/u/'+encodeURIComponent(selected.peer_username):'/groups/'+selected.chat_id}>{en?'Open profile':'Открыть профиль'}</a>
+          <button type="button" onClick={()=>{setDetails(false);find(true)}}>{en?'Search messages':'Найти сообщение'}</button>
+          <button type="button" onClick={()=>{setDetails(false);openLibrary(true)}}>{en?'Saved in this chat':'Избранное этого чата'}</button>
+        </aside>}
       </div>
     </AppShell>
   );

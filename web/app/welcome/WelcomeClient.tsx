@@ -1,11 +1,14 @@
 'use client';
+import {useEffect} from 'react';
+import {getCurrentSession} from '../../lib/api';
 import {useLanguage} from '../../lib/language';
 import {ChatIcon} from '../../components/ChatIcon';
 
 export function WelcomeClient(){
  const en=useLanguage().language==='en';
+ useEffect(()=>{let live=true;void getCurrentSession().then(s=>{if(live&&s)location.replace('/')}).catch(()=>{});return()=>{live=false}},[]);
  return <main className="landing">
-  <header><strong><ChatIcon name="chat"/> CHAT Hive</strong><a href="/login">{en?'Sign in':'Войти'} ↗</a></header>
+  <header><strong><ChatIcon name="chat"/> AIOSAY</strong><a href="/login">{en?'Sign in':'Войти'} ↗</a></header>
   <section>
     <div><small>{en?'PERSONAL MESSAGING':'ЛИЧНАЯ ПЕРЕПИСКА'}</small>
     <h1>{en?'One conversation.':'Один разговор.'}<br/><em>{en?'Any screen.':'Любой экран.'}</em></h1>

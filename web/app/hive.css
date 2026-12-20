@@ -262,3 +262,49 @@
  .coreShell .messenger{--blue:#70c7bd;--mine:#234b48;--tick:#b3ded9;--chip:#38575b;--wash:#172426}
  .workspaceBrand>a span{color:#142526}
 }
+
+/* Desktop floating workspace; original AIOSAY surfaces and palette. */
+@media(min-width:821px){
+ .coreShell.appShell--wide .appDevice--wide{background:#e7edf4}
+ .coreShell.appShell--wide .appContent{padding:12px}
+ .coreShell .messenger{gap:18px;grid-template-columns:344px minmax(0,1fr);background:radial-gradient(ellipse at 85% 10%,#e2e0f5,transparent 55%),radial-gradient(ellipse at 30% 85%,#d6ebe9,transparent 60%);border-radius:22px;--wash:transparent}
+ .coreShell .messenger .conversationListPane{border:1px solid #dce3eb;border-radius:18px;background:var(--color-surface);box-shadow:0 4px 24px #29435808}
+ .coreShell .messenger .conversationPane{padding:0 24px;gap:0;min-height:0}
+ .coreShell .messenger .conversationHeader{width:min(100%,800px);margin:0 auto;min-height:62px;padding:10px 18px;border:1px solid var(--color-line);border-radius:16px;box-shadow:0 2px 8px #233c4b08}
+ .coreShell .messenger .messageList{width:min(100%,800px);box-sizing:border-box;align-self:center;padding:18px 12px;scrollbar-gutter:stable}
+ .coreShell .messenger .messageComposer{width:min(100%,800px);box-sizing:border-box;min-height:64px;margin:8px auto 0;padding:8px;align-items:end;border:1px solid var(--color-line);border-radius:17px;background:var(--color-surface);box-shadow:0 3px 16px #233c4b08}
+ .coreShell .messenger .messageComposer textarea{background:transparent;border:none;box-shadow:none;padding:12px 6px}
+ .coreShell .messenger .composerContext{width:min(100%,800px);box-sizing:border-box}
+ .coreShell .messenger .chatRow{min-height:78px;border-radius:9px;padding:10px 12px}
+ .messenger .chatHeadline strong{font-size:15px}
+ .messenger .chatPreview{font-size:13px;line-height:1.5}
+ .messenger .workspaceBrand{padding:14px 16px 4px}
+ .messenger .hiveBar{padding:8px 12px}
+ .messenger .hiveSearch{height:40px;border-radius:12px}
+ .messenger .listTitle{padding-top:6px}
+ .messenger .conversationPlaceholder{padding:32px;max-width:400px}
+ .coreShell .messenger.hasDetails{grid-template-columns:320px minmax(0,1fr) 292px;gap:12px}
+ .coreShell .messenger.hasDetails .conversationPane{padding-inline:0}
+ .peerDetails{height:100%;box-sizing:border-box;overflow-y:auto;border-radius:18px;background:var(--color-surface);border:1px solid var(--color-line);padding:20px}
+}
+.peerDetailsTrigger{flex:1;text-align:left;color:inherit;background:none;border:0;padding:0;cursor:pointer;font:inherit}
+.peerDetails header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}
+.peerDetails header button{border:0;background:transparent;font-size:26px;color:var(--color-muted);cursor:pointer}
+.peerDetails>.uiAvatar{width:88px;height:88px;font-size:32px;margin:0 auto}
+.peerDetails h2{text-align:center;font-size:20px;overflow-wrap:anywhere;margin:16px 0 8px}
+.peerDetails>p{text-align:center;color:var(--color-muted)}
+.peerDetails>a,.peerDetails>button{display:block;box-sizing:border-box;width:100%;padding:14px 12px;text-align:left;margin-top:8px;border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-accent);border-radius:10px;font:inherit;font-size:14px;cursor:pointer}
+@media(min-width:821px) and (max-width:1199px){
+ .coreShell .messenger{grid-template-columns:300px minmax(0,1fr);gap:10px}
+ .coreShell .messenger.hasDetails{grid-template-columns:300px minmax(0,1fr)}
+ .coreShell .messenger .conversationPane{padding-inline:8px}
+ .peerDetails{position:absolute;inset:12px 12px 12px auto;width:300px;height:auto;z-index:12;box-shadow:-10px 0 40px #18334322}
+}
+@media(max-width:820px){
+ .peerDetails{position:absolute;inset:0;z-index:12;overflow:auto;padding:20px;background:var(--color-surface)}
+}
+@media(prefers-color-scheme:dark) and (min-width:821px){
+ .coreShell.appShell--wide .appDevice--wide{background:#111b23}
+ .coreShell .messenger{background:radial-gradient(ellipse at 80% 10%,#27243a,transparent 55%),#18292e}
+ .coreShell .messenger .conversationListPane{border-color:var(--color-line)}
+}

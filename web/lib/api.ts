@@ -194,6 +194,12 @@ export async function request(path: string, init: RequestInit = {}, retry = true
       /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path.split('?')[0])) {
     throw new Error('Недопустимый адрес API');
   }
+  // A new document/tab has no in-memory token. Restore the persistent
+  // HttpOnly cookie before sending concurrent requests with empty credentials.
+  if (retry && !getAccessToken() && path !== '/api/v1/auth/refresh') {
+    await refreshSession();
+    return request(path, init, false);
+  }
   const epoch = accountEpoch;
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
