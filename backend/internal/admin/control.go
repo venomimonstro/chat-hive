@@ -6,13 +6,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 )
 
 type controlInput struct {
-	Action, Target, Query, Reason, Username, Name, Email string
-	Offset                                               int
+	Action, Target, Query, Reason, Username, Name, Email, Phone string
+	Offset int
+	ConfirmContacts bool
 }
 
 func (h *HTTPHandler) RegisterControl(m *http.ServeMux, pool *pgxpool.Pool) {
@@ -62,7 +64,7 @@ func control(ctx context.Context, pool *pgxpool.Pool, actor string, b controlInp
 	var out = json.RawMessage(`{"ok":true}`)
 	switch b.Action {
 	case "users":
-		sql = `SELECT u.id,u.status,coalesce(p.username,'') username,coalesce(p.display_name,'') name,exists(select from admin_users a where a.user_id=u.id) protected FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE $1='' OR strpos(hive_fold(concat_ws(' ',p.username,p.display_name)),hive_fold($1))>0 OR u.id::text=$1 OR EXISTS(SELECT FROM user_identities i WHERE i.user_id=u.id AND i.email_normalized=lower($1)) ORDER BY u.created_at DESC,u.id LIMIT 30 OFFSET $2`
+		sql = `SELECT u.id,u.status,coalesce(p.username,'') username,coalesce(p.display_name,'') name,coalesce((SELECT string_agg(i.provider_subject,', ' ORDER BY i.provider_subject) FROM user_identities i WHERE i.user_id=u.id AND i.provider='email'),'') email,coalesce((SELECT string_agg(i.provider_subject,', ' ORDER BY i.provider_subject) FROM user_identities i WHERE i.user_id=u.id AND i.provider='phone'),'') phone,exists(select from admin_users a where a.user_id=u.id) protected FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE $1='' OR strpos(hive_fold(concat_ws(' ',p.username,p.display_name)),hive_fold($1))>0 OR u.id::text=$1 OR EXISTS(SELECT FROM user_identities i WHERE i.user_id=u.id AND (i.email_normalized=lower($1) OR i.provider='phone' AND i.provider_subject=ltrim($1,'+'))) ORDER BY u.created_at DESC,u.id LIMIT 30 OFFSET $2`
 		args = []any{b.Query, b.Offset}
 	case "messages", "alerts", "thread":
 		where := "m.deleted_at IS NULL"
@@ -112,7 +114,7 @@ func control(ctx context.Context, pool *pgxpool.Pool, actor string, b controlInp
 		if e != nil || tag.RowsAffected() != 1 {
 			return nil
 		}
-	case "create", "edit", "suspended", "active", "deleted":
+	case "create", "edit", "contacts", "resetPassword", "revokeSessions", "suspended", "active", "deleted":
 		if b.Action == "create" {
 			addr, err := mail.ParseAddress(b.Email)
 			if err != nil || addr.Address != b.Email || len(b.Email) > 254 {
@@ -135,7 +137,33 @@ func control(ctx context.Context, pool *pgxpool.Pool, actor string, b controlInp
 				return nil
 			}
 			_, e = tx.Exec(ctx, `INSERT INTO profiles(user_id,username,display_name,onboarding_completed_at) VALUES($1,$2,$3,NULL) ON CONFLICT(user_id) DO UPDATE SET username=excluded.username,display_name=excluded.display_name,updated_at=now()`, b.Target, b.Username, b.Name)
-		} else {
+		 } else if b.Action == "contacts" {
+            if !b.ConfirmContacts || (b.Email=="" && b.Phone=="") { return nil }
+            phone:=strings.NewReplacer(" ","","-","","(","",")","").Replace(strings.TrimSpace(b.Phone))
+            phone=strings.TrimPrefix(phone,"+")
+            if strings.HasPrefix(phone,"8"){phone="7"+phone[1:]}
+            if phone!="" && !regexp.MustCompile("^79[0-9]{9}$").MatchString(phone){return nil}
+            if b.Email!="" { addr,err:=mail.ParseAddress(b.Email); if err!=nil || addr.Address!=b.Email || len(b.Email)>254{return nil} }
+            for _, item:=range []struct{provider,value string}{{"email",b.Email},{"phone",phone}} {
+                if item.value=="" {continue}
+                var count int
+                if tx.QueryRow(ctx,"SELECT count(*) FROM user_identities WHERE user_id=$1 AND provider=$2",b.Target,item.provider).Scan(&count)!=nil || count>1{return nil}
+                if _,e=tx.Exec(ctx,"DELETE FROM user_identities WHERE user_id=$1 AND provider=$2 AND provider_subject<>$3",b.Target,item.provider,item.value);e!=nil{return nil}
+                if _,e=tx.Exec(ctx,`INSERT INTO user_identities(user_id,provider,provider_subject,email_normalized,verified_at)
+                    SELECT $1,$2,$3,CASE WHEN $2='email' THEN $3 ELSE NULL END,now()
+                    WHERE NOT EXISTS(SELECT 1 FROM user_identities WHERE user_id=$1 AND provider=$2 AND provider_subject=$3)`,b.Target,item.provider,item.value);e!=nil{return nil}
+                if _,e=tx.Exec(ctx,"UPDATE user_identities SET verified_at=now() WHERE user_id=$1 AND provider=$2 AND provider_subject=$3",b.Target,item.provider,item.value);e!=nil{return nil}
+            }
+            if _,e=tx.Exec(ctx,"UPDATE login_challenges SET consumed_at=now() WHERE link_user_id=$1 AND consumed_at IS NULL",b.Target);e!=nil{return nil}
+            if _,e=tx.Exec(ctx,"UPDATE code_call_requests SET state='closed',proof=NULL WHERE link_user_id=$1 AND state IN ('pending','sent')",b.Target);e!=nil{return nil}
+            if _,e=tx.Exec(ctx,"DELETE FROM user_passwords WHERE user_id=$1",b.Target);e!=nil{return nil}
+            _,e=tx.Exec(ctx,"UPDATE sessions SET revoked_at=now(),access_token_hash=NULL WHERE user_id=$1 AND revoked_at IS NULL",b.Target)
+        } else if b.Action=="resetPassword" || b.Action=="revokeSessions" {
+            if b.Action=="resetPassword" {
+                if _,e=tx.Exec(ctx,"DELETE FROM user_passwords WHERE user_id=$1",b.Target);e!=nil{return nil}
+            }
+            _,e=tx.Exec(ctx,"UPDATE sessions SET revoked_at=now(),access_token_hash=NULL WHERE user_id=$1 AND revoked_at IS NULL",b.Target)
+        } else {
 			_, e = tx.Exec(ctx, "UPDATE users SET status=$2,updated_at=now() WHERE id=$1", b.Target, b.Action)
 		}
 		if e != nil {
