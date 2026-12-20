@@ -26,7 +26,7 @@ export function RealtimeBridge() {
         const session = await getCurrentSession();
         if (!mounted || myRevision !== revision) return;
         if (!session) { stop(); return; }
-        if (activeUser === session.user_id && activeClient) return;
+        if (activeUser === session.user_id && activeClient) { activeClient.resume(); return; }
         stop();
         activeUser = session.user_id;
         activeClient = new RealtimeClient();
@@ -54,11 +54,15 @@ export function RealtimeBridge() {
     void reconcile();
     window.addEventListener('chat:auth-changed', onAuthChanged);
     document.addEventListener('visibilitychange', onForeground);
+    window.addEventListener('online', onForeground);
+    window.addEventListener('pageshow', onForeground);
     return () => {
       mounted = false;
       ++revision;
       window.removeEventListener('chat:auth-changed', onAuthChanged);
       document.removeEventListener('visibilitychange', onForeground);
+      window.removeEventListener('online', onForeground);
+      window.removeEventListener('pageshow', onForeground);
       stop();
     };
   }, []);
