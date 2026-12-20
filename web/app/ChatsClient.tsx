@@ -71,6 +71,10 @@ export function ChatsClient() {
   const [folder,setFolder]=useState('all');
   const [finding,find]=useState(false);
   const [emoji,pick]=useState(false);
+  const [emojiCategory,setEmojiCategory]=useState(0);
+  const [recentEmoji,setRecentEmoji]=useState<string[]>([]);
+  const emojiGroups=[['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😉','😍','🥰','😘','😎','🥳','🤔','🙄','😏','😢','😭','😱','😴','😇','😡','🤩','😋','🤗','🫡'],['👍','👎','👏','🙌','🙏','👌','✌️','🤝','💪','👋','🤞','🫶'],['❤️','💙','💚','💜','🖤','🤍','💔','💕','💖','🔥','💯','✅','✨','🎉','🎁','🌹'],['☕','🍕','🍔','🍰','🍎','🐱','🐶','🌞','🌙','🌈','🚀','🚗','⚽','🎵','🏠','💻']];
+  const emojiSelection=useRef({start:0,end:0});
   const [forward,share]=useState<LocalMessage|null>(null);
   const touch=useRef<{x:number;y:number}|null>(null);
   const [search, setSearch] = useState('');
@@ -1223,19 +1227,21 @@ export function ChatsClient() {
                   <button type="button" onClick={cancelComposerContext} aria-label={t.cancel}>✕</button>
                 </div>
               ) : null}
-              {emoji&&<div className="emojiGrid">{Array.from('😀😄😂😊😉😍😘😎🥳🤔😅😭😱😴😇😡👍👏🙏🔥💙❤💯✅🎉🚀👌🤝🌹☕').map(icon=><button key={icon} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{
+              {emoji&&<div className="emojiPanel"><div className="emojiTabs">{['😀','👍','❤️','🌞','🕘'].map((tab,i)=><button type="button" key={tab} aria-label={['Лица','Жесты','Символы','Разное','Недавние'][i]} aria-pressed={emojiCategory===i} onMouseDown={e=>e.preventDefault()} onClick={()=>setEmojiCategory(i)}>{tab}</button>)}<button type="button" aria-label="Закрыть эмодзи" onClick={()=>pick(false)}>×</button></div><div className="emojiGrid">{(emojiCategory===4?recentEmoji:emojiGroups[emojiCategory]).map(icon=><button key={icon} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{
                 const box=composer.current;if(!box)return;
-                const at=box.selectionStart;
-                const value=draft.slice(0,at)+icon+draft.slice(box.selectionEnd);
+                const at=Math.min(draft.length,emojiSelection.current.start);
+                const value=draft.slice(0,at)+icon+draft.slice(Math.min(draft.length,emojiSelection.current.end));
                 if(value.length>4096)return;
                 draftVersion.current++;setDraft(value);if(!editing){draftsRef.current.set(selected.chat_id,value);void savePrivate(scope,"draft."+selected.chat_id,value)}
-                box.focus();requestAnimationFrame(()=>box.setSelectionRange(at+icon.length,at+icon.length));
-              }}>{icon}</button>)}</div>}
+                setRecentEmoji(old=>[icon,...old.filter(x=>x!==icon)].slice(0,24));
+                emojiSelection.current={start:at+icon.length,end:at+icon.length};
+                if(!window.matchMedia('(pointer:coarse)').matches)box.focus();requestAnimationFrame(()=>box.setSelectionRange(at+icon.length,at+icon.length));
+              }}>{icon}</button>)}</div></div>}
               <form className="messageComposer"  onSubmit={send}>
                 
                 <Attach key={userId+selected.chat_id} chat={selected.chat_id} disabled={!!roomId||!!editing||!!selected.request_pending||saving.current} onSend={body=>send(undefined,body)}/>
-                <button type="button" className="pickEmoji" aria-label={en?'Emoji':'Эмодзи'} aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(!emoji)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M8 14q4 5 8 0"/></svg></button>
-                <textarea ref={composer} value={draft} onChange={(e) => {
+                <button type="button" className="pickEmoji" aria-label={en?'Emoji':'Эмодзи'} aria-expanded={emoji} onMouseDown={e=>e.preventDefault()} onClick={()=>{const box=composer.current;if(!emoji&&box){emojiSelection.current={start:box.selectionStart,end:box.selectionEnd};if(window.matchMedia('(pointer:coarse)').matches)box.blur()}pick(!emoji)}}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M8 14q4 5 8 0"/></svg></button>
+                <textarea ref={composer} value={draft} onFocus={()=>pick(false)} autoCapitalize="sentences" autoCorrect="on" spellCheck={true} inputMode="text" onChange={(e) => {
                   const next = e.target.value;
                   draftVersion.current++;
                   setDraft(next);
@@ -1246,7 +1252,8 @@ export function ChatsClient() {
                     e.preventDefault();
                     e.currentTarget.form?.requestSubmit();
                   }
-                  if (e.key === 'Escape' && (replyingTo || editing)) cancelComposerContext();
+                  if(e.key==='Escape'&&emoji)pick(false);
+                  else if (e.key === 'Escape' && (replyingTo || editing)) cancelComposerContext();
                 }} />
                 <button className="sendMessageButton" type="submit" onMouseDown={e=>e.preventDefault()} disabled={!draft.trim() || Boolean(selected.request_pending && selected.last_message && !editing)} aria-label={editing ? t.save : t.send}><ChatIcon name={editing?'sent':'send'}/></button>
               </form>
