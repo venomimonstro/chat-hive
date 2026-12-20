@@ -14,8 +14,8 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
  const lock=useRef(false);
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[]);
  const remaining=Math.max(0,Math.ceil((expires-now)/1000));
- async function submit(e:FormEvent){
-  e.preventDefault();
+ async function submit(e?:FormEvent){
+  e?.preventDefault();
   if(lock.current)return;
   lock.current=true;setBusy(true);setError('');setPending(false);
   try{
@@ -28,6 +28,15 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
   }catch(e){setError(e instanceof Error?e.message:'Ошибка соединения')}
   finally{lock.current=false;setBusy(false)}
  }
+ useEffect(()=>{
+  if(!check)return;
+  const verify=()=>{if(document.visibilityState==='visible'&&Date.now()<expires)void submit()};
+  const timer=window.setInterval(verify,8000);
+  window.addEventListener('focus',verify);
+  window.addEventListener('pageshow',verify);
+  document.addEventListener('visibilitychange',verify);
+  return()=>{window.clearInterval(timer);window.removeEventListener('focus',verify);window.removeEventListener('pageshow',verify);document.removeEventListener('visibilitychange',verify)};
+ },[check,expires]);
  return <form className="authForm" onSubmit={submit}>
   {!check?<label>{en?'Russian mobile number':'Мобильный телефон'}
    <input type="tel" autoComplete="tel" required maxLength={24} placeholder="+7 9XX XXX XX XX" value={phone} onChange={e=>setPhone(e.target.value)}/>
@@ -36,7 +45,7 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
    <p>{en?'Call from':'Позвоните с номера'} <strong>{phone}</strong> {en?'to:':'на:'}</p>
    <p><a className="uiButton" href={'tel:'+check.call_phone}>{check.call_phone}</a></p>
    {check.call_phone2&&<p>{en?'Backup number:':'Если не получается дозвониться:'} <a href={'tel:'+check.call_phone2}>{check.call_phone2}</a></p>}
-   <small>{en?'After calling, press Check. No code needed.':'После звонка нажмите «Проверить звонок». Вводить код не нужно.'} {remaining>0?remaining+' с':(en?'Request expired':'Время проверки истекло')}</small>
+   <small>{en?'After calling, press Check. No code needed.':'После звонка вернитесь сюда. Проверка выполняется автоматически. Вводить код не нужно.'} {remaining>0?remaining+' с':(en?'Request expired':'Время проверки истекло')}</small>
   </div>}
   {pending&&<p role="status">{en?'Call not received yet. Wait a few seconds and check again.':'Звонок ещё не подтверждён. Подождите несколько секунд и проверьте снова.'}</p>}
   {error&&<div className="authError" role="alert">{error}</div>}
