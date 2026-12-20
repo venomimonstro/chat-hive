@@ -18,22 +18,44 @@ export function AppShell({ children, active = 'Чаты', wide = false }: {
     const node=shell.current;if(!node)return;
     const viewport=window.visualViewport;
     let frame=0;
+    const timers=new Set<number>();
+    const mobile=window.matchMedia('(max-width:820px)');
+    let baseline=0, lastWidth=0;
     const sync=()=>{
       cancelAnimationFrame(frame);
       frame=requestAnimationFrame(()=>{
-        if(!window.matchMedia('(max-width:820px)').matches|| (viewport&&Math.abs(viewport.scale-1)>.05)){
-          node.style.removeProperty('--aio-visible-height');node.style.removeProperty('--aio-visible-top');return;
+        if(!mobile.matches){
+          node.style.removeProperty('--aio-visible-height');node.style.removeProperty('--aio-visible-top');
+          delete node.dataset.keyboard;baseline=0;return;
         }
-        node.style.setProperty('--aio-visible-height',Math.round(viewport?.height||window.innerHeight)+'px');
+        if(viewport&&Math.abs(viewport.scale-1)>.05)return;
+        const height=Math.round(viewport?.height||window.innerHeight);
+        if(height<=0)return;
+        const width=window.innerWidth;
+        if(width!==lastWidth){baseline=0;lastWidth=width}
+        const active=document.activeElement;
+        const editing=active instanceof HTMLElement&&node.contains(active)&&active.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),[contenteditable=true]');
+        if(!editing)baseline=Math.max(height,window.innerHeight);
+        else baseline=Math.max(baseline,height,window.innerHeight);
+        node.style.setProperty('--aio-visible-height',height+'px');
         node.style.setProperty('--aio-visible-top',Math.max(0,Math.round(viewport?.offsetTop||0))+'px');
-        node.dataset.keyboard=String(Boolean(viewport&&window.innerHeight-viewport.height>100));
+        node.dataset.keyboard=String(Boolean(editing&&baseline-height>100));
       });
+    };
+    const settle=()=>{
+      for(const timer of timers)window.clearTimeout(timer);
+      timers.clear();sync();
+      for(const delay of [80,250,500]){
+        const timer=window.setTimeout(()=>{timers.delete(timer);sync()},delay);
+        timers.add(timer);
+      }
     };
     sync();
     viewport?.addEventListener('resize',sync);viewport?.addEventListener('scroll',sync);
-    window.addEventListener('resize',sync);window.addEventListener('pageshow',sync);
-    document.addEventListener('visibilitychange',sync);document.addEventListener('focusin',sync);document.addEventListener('focusout',sync);
-    return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener('resize',sync);viewport?.removeEventListener('scroll',sync);window.removeEventListener('resize',sync);window.removeEventListener('pageshow',sync);document.removeEventListener('visibilitychange',sync);document.removeEventListener('focusin',sync);document.removeEventListener('focusout',sync)};
+    window.addEventListener('resize',settle);window.addEventListener('pageshow',settle);
+    window.addEventListener('orientationchange',settle);
+    document.addEventListener('visibilitychange',settle);document.addEventListener('focusin',settle);document.addEventListener('focusout',settle);
+    return()=>{cancelAnimationFrame(frame);for(const timer of timers)window.clearTimeout(timer);viewport?.removeEventListener('resize',sync);viewport?.removeEventListener('scroll',sync);window.removeEventListener('resize',settle);window.removeEventListener('pageshow',settle);window.removeEventListener('orientationchange',settle);document.removeEventListener('visibilitychange',settle);document.removeEventListener('focusin',settle);document.removeEventListener('focusout',settle)};
   },[]);
   return (
     <main ref={shell} className={`appShell coreShell ${wide ? 'appShell--wide' : ''}`}>
