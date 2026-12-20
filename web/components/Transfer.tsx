@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {getEffectiveDataMode} from '../lib/dataSaver';
 import {Voice} from './Voice';
+import {Sticker,isSticker} from './Stickers';
 import {localPhoto} from '../lib/photoVault';
 import {request,currentAccountEpoch} from '../lib/api';
 
@@ -98,6 +99,7 @@ function BoundContent({chat,text,scope="",created}:{chat:string;text:string;scop
  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();if(getEffectiveDataMode()!=='maximum')void open()}},{rootMargin:'240px'});
  observer.observe(node.current);return()=>observer.disconnect();
  },[scope,chat,text]);
+ if(text.startsWith('sticker:')&&isSticker(text.slice(8)))return <span className="chatSticker"><Sticker id={text.slice(8)}/></span>;
  if(!file)return <>{text.split(/(https?:\/\/[^\s<>"']+)/ig).map((part,i)=>{
  if(i%2)try{const u=new URL(part);if(!u.username&&!u.password)return <a key={i} href={u.href} target="_blank" rel="noopener noreferrer nofollow" onClick={e=>e.stopPropagation()}>{part}</a>}catch{}
  return part;
