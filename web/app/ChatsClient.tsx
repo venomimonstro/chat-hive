@@ -959,8 +959,9 @@ export function ChatsClient() {
         draftsRef.current.delete(item.chat_id);
         void savePrivate(scope,"draft."+item.chat_id,"");
       }
-      setReplyingTo(null);
+      if(version===draftVersion.current||attachment)setReplyingTo(null);
       shouldStickToBottomRef.current = true;
+      setAway(false);
     }
     if (accountRef.current !== item.user_id) return;
     if (!attachment && selectedIdRef.current !== item.chat_id && draftsRef.current.get(item.chat_id) === draft){
@@ -1148,8 +1149,8 @@ export function ChatsClient() {
               <div className="messageList"  ref={messageListRef} role="log" aria-label={t.message} aria-relevant="additions" onScroll={(event) => {
                 const pane = event.currentTarget;
                 const gap = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
-                setAway(gap > 12);
-                shouldStickToBottomRef.current = gap <= 12;
+                setAway(gap > 80);
+                shouldStickToBottomRef.current = gap <= 80;
                 if (pane.scrollTop < 55 && gap > 70 && hasOlder && !messageLoading && !olderLoading) void loadOlder();
               }}>
                 {hasOlder ? <button className="loadOlderButton" type="button" onClick={loadOlder} disabled={olderLoading}>{olderLoading ? t.loading : t.older}</button> : null}
@@ -1177,7 +1178,7 @@ export function ChatsClient() {
                         const end=e.changedTouches[0], dx=end.clientX-start.x;
                         if(Math.abs(dx)<72||Math.abs(end.clientY-start.y)>32)return;
                         setActiveActions('');
-                        if(dx<0)beginReply(message);else if(!message.body.startsWith('file:'))share(message);
+                        if(dx>0)beginReply(message);else if(!message.body.startsWith('file:'))share(message);
                       }} className={`messageRow ${mine ? 'isMine' : ''}`}>
                       <div onClick={event=>{
                         if (!message.local_status && !message.deleted_at && !(event.target as Element).closest('button') && !window.getSelection()?.toString())
@@ -1214,7 +1215,7 @@ export function ChatsClient() {
                   );
                 })}
               </div>
-              {away && <div className="latestAnchor"><button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/>{selected.unread_count>0&&<b className="latestCount">{selected.unread_count}</b>}</button></div>}
+              {away && <div className="latestAnchor"><button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{shouldStickToBottomRef.current=true;setAway(false);const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/>{selected.unread_count>0&&<b className="latestCount">{selected.unread_count}</b>}</button></div>}
               {selected.request_pending && selected.last_message && !editing && <div className="pendingNotice">{en?'Waiting for your invitation to be accepted':'Запрос отправлен. Дождитесь ответа собеседника.'}</div>}
               {(replyingTo || editing) ? (
                 <div className="composerContext">
@@ -1239,9 +1240,9 @@ export function ChatsClient() {
                   draftVersion.current++;
                   setDraft(next);
                   if (!editing && selectedIdRef.current) {draftsRef.current.set(selectedIdRef.current, next);void savePrivate(scope,"draft."+selectedIdRef.current,next)}
-                }} rows={1} maxLength={4096} placeholder={editing ? t.edit : t.message} aria-label={t.message} onKeyDown={(e) => {
+                }} rows={1} maxLength={4096} enterKeyHint="enter" placeholder={editing ? t.edit : t.message} aria-label={t.message} onKeyDown={(e) => {
                   // Do not submit mid-composition for Cyrillic/Chinese IMEs.
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer:coarse)').matches) {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && !window.matchMedia('(pointer:coarse)').matches) {
                     e.preventDefault();
                     e.currentTarget.form?.requestSubmit();
                   }
