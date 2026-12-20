@@ -22,7 +22,7 @@ export function PWARegister(){
   let gone=false;
   async function sync(){try{
    const session=await getCurrentSession();if(gone)return;
-   const uid=session?.user_id||'';if(currentAccount.current!==uid){currentAccount.current=uid;setConnected(false);setNote('');try{setHidden(sessionStorage.getItem('aiosay:pwa-dismiss:'+uid)==='1')}catch{setHidden(false)}}setAccount(uid);
+   const uid=session?.user_id||'';if(currentAccount.current!==uid){currentAccount.current=uid;setConnected(false);setNote('');try{setHidden(localStorage.getItem('aiosay:pwa-dismiss:'+uid)==='1')}catch{setHidden(false)}}setAccount(uid);
    if(!('serviceWorker' in navigator))return;
    const reg=await Promise.race([navigator.serviceWorker.ready,new Promise<undefined>(resolve=>setTimeout(resolve,10000))]);if(gone)return;
    if(uid){reg?.active?.postMessage({type:'account',user_id:uid});
@@ -36,8 +36,8 @@ export function PWARegister(){
  },[path]);
 
  async function notifications(){if(lock.current){setNote('Проверяем подписку. Повторите через несколько секунд.');return}lock.current=true;setBusy(true);try{await enablePush();setConnected(true);setNote('Уведомления подключены')}catch(e){setNote(e instanceof Error?e.message:'Не удалось подключить уведомления')}finally{lock.current=false;setBusy(false)}}
- function dismiss(){setHidden(true);try{sessionStorage.setItem('aiosay:pwa-dismiss:'+account,'1')}catch{}}
- if(!mobile||(!account&&(!ios||installed||path!=='/login'))||hidden||(installed&&connected)||path?.startsWith('/admin'))return null;
+ function dismiss(){setHidden(true);try{localStorage.setItem('aiosay:pwa-dismiss:'+account,'1')}catch{}}
+ if(!mobile||hidden||installed||account||path!=='/login')return null;
  return <aside aria-label="Установка AIOSAY" style={{position:'fixed',bottom:'calc(90px + env(safe-area-inset-bottom))',left:12,right:12,maxWidth:420,margin:'auto',zIndex:1000,maxHeight:'65dvh',overflowY:'auto',background:'var(--color-surface, #fff)',color:'var(--color-text, #172033)',border:'1px solid #dce4ef',borderRadius:20,padding:16,boxShadow:'0 8px 32px #0002'}}>
  <button aria-label="Позже" onClick={dismiss} style={{float:'right',background:'transparent',border:0,fontSize:22,color:'inherit'}}>×</button>
  <strong>AIOSAY на телефоне</strong>
