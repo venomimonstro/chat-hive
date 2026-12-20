@@ -1,22 +1,47 @@
 'use client';
 import type {InstallEvent} from './DevicePush';
-import {useEffect} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {usePathname} from 'next/navigation';
 import {enablePush,pushAvailable} from '../lib/push';
 import {getCurrentSession} from '../lib/api';
 export function PWARegister(){
+ const path=usePathname();
+ const [prompt,setPrompt]=useState<InstallEvent>(),[account,setAccount]=useState(''),[installed,setInstalled]=useState(false),[mobile,setMobile]=useState(false),[ios,setIOS]=useState(false),[hidden,setHidden]=useState(false),[connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[note,setNote]=useState('');
+ const lock=useRef(false);
  useEffect(()=>{
-  if(!('serviceWorker' in navigator))return;
+  const standalone=()=>matchMedia('(display-mode: standalone)').matches||Boolean((navigator as Navigator & {standalone?:boolean}).standalone);
+  setInstalled(standalone());setMobile(matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad/i.test(navigator.userAgent));setIOS(/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));
+  const install=(event:Event)=>{event.preventDefault();(window as Window & {aiosayInstallPrompt?:InstallEvent}).aiosayInstallPrompt=event as InstallEvent;setPrompt(event as InstallEvent)};
+  const done=()=>{setInstalled(true);setPrompt(undefined);delete (window as Window & {aiosayInstallPrompt?:InstallEvent}).aiosayInstallPrompt};
+  window.addEventListener('beforeinstallprompt',install);window.addEventListener('appinstalled',done);
+  if('serviceWorker' in navigator)void navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});
+  return()=>{window.removeEventListener('beforeinstallprompt',install);window.removeEventListener('appinstalled',done)};
+ },[]);
+ useEffect(()=>{
   let gone=false;
-  const install=(event:Event)=>{event.preventDefault();(window as Window & {aiosayInstallPrompt?:InstallEvent}).aiosayInstallPrompt=event as InstallEvent};
-  window.addEventListener('beforeinstallprompt',install);
-  async function register(){try{
-   const reg=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
-   await navigator.serviceWorker.ready;if(gone)return;
+  async function sync(){try{
    const session=await getCurrentSession();if(gone)return;
-   if(session){reg.active?.postMessage({type:'account',user_id:session.user_id});
-    if(pushAvailable()&&Notification.permission==='granted')await enablePush(false);
-   }else reg.active?.postMessage({type:'reset'});
+   const uid=session?.user_id||'';setAccount(uid);
+   if(!('serviceWorker' in navigator))return;
+   const reg=await navigator.serviceWorker.getRegistration();if(gone)return;
+   if(uid){reg?.active?.postMessage({type:'account',user_id:uid});
+    if(pushAvailable()&&Notification.permission==='granted'&&!lock.current){lock.current=true;try{const sub=await enablePush(false);if(!gone)setConnected(Boolean(sub))}finally{lock.current=false}}
+   }else{setConnected(false);reg?.active?.postMessage({type:'reset'})}
   }catch{}}
-  void register();return()=>{gone=true;window.removeEventListener('beforeinstallprompt',install)};
- },[]);return null;
+  void sync();window.addEventListener('focus',sync);
+  return()=>{gone=true;window.removeEventListener('focus',sync)};
+ },[path]);
+ useEffect(()=>{setConnected(false);setNote('');try{setHidden(sessionStorage.getItem('aiosay:pwa-dismiss:'+account)==='1')}catch{setHidden(false)}},[account]);
+ async function notifications(){if(lock.current)return;lock.current=true;setBusy(true);try{await enablePush();setConnected(true);setNote('Уведомления подключены')}catch(e){setNote(e instanceof Error?e.message:'Не удалось подключить уведомления')}finally{lock.current=false;setBusy(false)}}
+ function dismiss(){setHidden(true);try{sessionStorage.setItem('aiosay:pwa-dismiss:'+account,'1')}catch{}}
+ if(!mobile||!account||hidden||(installed&&connected)||path?.startsWith('/admin'))return null;
+ return <aside aria-label="Установка AIOSAY" style={{position:'fixed',bottom:'calc(90px + env(safe-area-inset-bottom))',left:12,right:12,maxWidth:420,margin:'auto',zIndex:1000,background:'var(--surface, #fff)',color:'var(--text, #172033)',border:'1px solid #dce4ef',borderRadius:20,padding:16,boxShadow:'0 8px 32px #0002'}}>
+ <button aria-label="Позже" onClick={dismiss} style={{float:'right',background:'transparent',border:0,fontSize:22,color:'inherit'}}>×</button>
+ <strong>AIOSAY на телефоне</strong>
+ {!installed&&<p>{ios?'В Safari нажмите «Поделиться» → «На экран Домой». Затем откройте AIOSAY с главного экрана.':'Установите мессенджер на главный экран для быстрого доступа.'}</p>}
+ {!installed&&prompt&&<button className="uiButton uiButton--primary" onClick={async()=>{try{await prompt.prompt();const choice=await prompt.userChoice;if(choice.outcome==='accepted')setInstalled(true)}catch{}finally{setPrompt(undefined);delete (window as Window & {aiosayInstallPrompt?:InstallEvent}).aiosayInstallPrompt}}}>Установить AIOSAY</button>}
+ {!installed&&!prompt&&!ios&&<p>В меню браузера выберите «Установить приложение» или «Добавить на главный экран».</p>}
+ {(!ios||installed)&&!connected&&<><p>Получайте сообщения, даже когда мессенджер закрыт.</p><button className="uiButton uiButton--primary" disabled={busy} onClick={notifications}>Включить уведомления</button></>}
+ <p role="status">{note}</p><button className="uiButton" onClick={dismiss}>Позже</button>
+ </aside>;
 }
