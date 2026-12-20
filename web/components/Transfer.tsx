@@ -35,7 +35,7 @@ function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>v
  const resume=useRef<{file:File;small:boolean;upload:string;offset:number;data:File}|undefined>(undefined);
  const voice=file?.type.startsWith('audio/');
  const [preview,play]=useState('');
- useEffect(()=>{if(!voice||!file)return;const u=URL.createObjectURL(file);play(u);return()=>URL.revokeObjectURL(u)},[voice,file]);
+ useEffect(()=>{if(!file||(!voice&&!/\.(jpe?g|png|webp)$/i.test(file.name)))return;const u=URL.createObjectURL(file);play(u);return()=>URL.revokeObjectURL(u)},[voice,file]);
  const input=useRef<HTMLInputElement>(null);
  const active=useRef(true);
  const latest=useRef(onSend);latest.current=onSend;
@@ -49,7 +49,7 @@ function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>v
  if(file.size>24*1024*1024)throw Error();
  if(resume.current?.file!==file||resume.current?.small!==small){
  advance(0);
- resume.current={file,small,upload:crypto.randomUUID(),offset:0,data:small?await optimize(file):file};
+ resume.current={file,small,upload:crypto.randomUUID(),offset:0,data:small?await optimize(file).catch(()=>file):file};
  }
  const state=resume.current,{data,upload}=state;
  if(!data.size||data.size>8388608)throw Error();
@@ -59,7 +59,7 @@ function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>v
  for(let attempt=0;;attempt++){
  if(!active.current||epoch!==currentAccountEpoch())return;
  try{
- const r=await request('/api/v1/chats/'+chat+'/files?upload='+upload+'&offset='+state.offset+'&total='+data.size,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:chunk,signal:AbortSignal.timeout(30000)});
+ const r=await request('/api/v1/chats/'+chat+'/files?upload='+upload+'&offset='+state.offset+'&total='+data.size,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:chunk,signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(30000):undefined});
  if(!r.ok)throw Error();
  id=(await r.json()).id;break;
  }catch{if(attempt>=2)throw Error();await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)))}
@@ -74,11 +74,11 @@ function BoundAttach({chat,onSend,disabled}:{chat:string;onSend:(body:string)=>v
  <button className="attachFile" type="button" disabled={disabled} aria-label="Прикрепить файл" onClick={()=>toggle(true)}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 4v16M4 12h16"/></svg></button>
  {menu&&!file&&<div className="filePanel"><button type="button" onClick={()=>input.current?.click()}>Фото или документ</button>
  <Voice done={set}/><button type="button" onClick={()=>toggle(false)}>Закрыть</button></div>}
- {file&&<div className="filePanel"><strong>{voice?'Голосовое сообщение':file.name}</strong>{voice&&preview&&<audio controls src={preview}/>}<p>До 8 МБ после обработки. Скачать можно в течение 72 часов.</p>
- {photo&&<button type="button" disabled={busy||disabled} onClick={()=>send(true)}>Сжать и отправить</button>}
+ {file&&<div className="filePanel"><strong>{voice?'Голосовое сообщение':photo?'Фотография':file.name}</strong>{voice&&preview&&<audio controls src={preview}/>} {photo&&preview&&<img className="uploadPhotoPreview" src={preview} alt="Предпросмотр фото"/>}<p>До 8 МБ после обработки. Скачать можно в течение 72 часов.</p>
+ {photo&&<button type="button" disabled={busy||disabled} onClick={()=>send(true)}>Отправить фото</button>}
  <button type="button" disabled={busy||disabled} onClick={()=>send(false)}>Отправить оригинал</button>
  <button type="button" disabled={busy} onClick={()=>{resume.current=undefined;advance(0);set(undefined);toggle(false)}}>Отмена</button>
- <p role="status">{busy?'Загрузка '+progress+'%':error}</p></div>}</div>
+ {busy&&<progress max={100} value={progress}/>}<p role="status">{busy?'Загрузка '+progress+'%':error}</p></div>}</div>
 }
 
 export function Content(props:{chat:string;text:string;scope?:string;created?:string}){
@@ -86,7 +86,8 @@ export function Content(props:{chat:string;text:string;scope?:string;created?:st
  return <BoundContent key={epoch+':'+JSON.stringify([props.scope,props.chat,props.text])} {...props}/>;
 }
 function BoundContent({chat,text,scope="",created}:{chat:string;text:string;scope?:string;created?:string}){
- const [url,set]=useState(''),[note,status]=useState('');
+ const [url,set]=useState(''),[note,status]=useState(''),[expanded,expand]=useState(false);
+ const loading=useRef(false);
  const file=/^file:([a-f0-9-]{36})\n(Фото|Документ|Голосовое) · ([^\n]+)$/.exec(text);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url]);
  const alive=useRef(true);
@@ -94,7 +95,7 @@ function BoundContent({chat,text,scope="",created}:{chat:string;text:string;scop
  const node=useRef<HTMLSpanElement>(null);
  useEffect(()=>{
  if(!scope||file?.[2]!=='Фото'||!node.current||!window.IntersectionObserver)return;
- const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();if(getEffectiveDataMode()!=='maximum')void open()}});
+ const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();if(getEffectiveDataMode()!=='maximum')void open()}},{rootMargin:'240px'});
  observer.observe(node.current);return()=>observer.disconnect();
  },[scope,chat,text]);
  if(!file)return <>{text.split(/(https?:\/\/[^\s<>"']+)/ig).map((part,i)=>{
@@ -102,6 +103,8 @@ function BoundContent({chat,text,scope="",created}:{chat:string;text:string;scop
  return part;
  })}</>;
  async function open(){
+ if(loading.current||url)return;
+ loading.current=true;
  const epoch=currentAccountEpoch();
  status('Загрузка…');
  try{
@@ -110,18 +113,21 @@ function BoundContent({chat,text,scope="",created}:{chat:string;text:string;scop
  const cached=photo?await localPhoto(scope,key).catch(()=>undefined):undefined;
  if(!alive.current||epoch!==currentAccountEpoch())return;
  if(cached){set(URL.createObjectURL(cached));status('');return}
- const r=await request('/api/v1/chats/'+chat+'/files/'+file![1],{signal:AbortSignal.timeout(90000)});
+ const r=await request('/api/v1/chats/'+chat+'/files/'+file![1],{signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(90000):undefined});
  if(!r.ok)throw Error();
  const blob=await r.blob();
  if(!alive.current||epoch!==currentAccountEpoch())return;
  if(photo)void localPhoto(scope,key,blob).catch(()=>{});
  const audio=file![2]==='Голосовое';
  set(URL.createObjectURL(audio?blob.slice(0,blob.size,file![3].endsWith('.m4a')?'audio/mp4':file![3].endsWith('.ogg')?'audio/ogg':'audio/webm'):blob));status('');
- }catch{status('Файл недоступен или срок хранения истёк')}
+ }catch{status('Не удалось загрузить. Повторите попытку')}finally{loading.current=false}
  }
  const expiry=created?Date.parse(created)+72*3600000:0;
  const downloadLabel=!expiry?'Получить файл':expiry<Date.now()?'Проверить доступность':'Скачать · до '+new Date(expiry).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
  const name=file[3].replace(/[^\p{L}\p{N}_. -]/gu,'_');
+ if(file[2]==='Фото')return <span ref={node} className="chatPhoto" onClick={e=>e.stopPropagation()}>
+ {url?<><button type="button" className="chatPhotoOpen" onClick={()=>expand(true)} aria-label="Открыть фотографию"><img src={url} alt="Фотография" decoding="async"/></button>{expanded&&<span className="chatPhotoViewer" role="dialog" aria-modal="true" aria-label="Фотография" onClick={()=>expand(false)}><button type="button" aria-label="Закрыть" onClick={()=>expand(false)}>×</button><img src={url} alt="Фотография" onClick={e=>e.stopPropagation()}/><a href={url} download={name} onClick={e=>e.stopPropagation()}>Сохранить</a></span>}</>:<button className="chatPhotoPlaceholder" type="button" onClick={open} disabled={note==='Загрузка…'}>{note||'Открыть фото'}</button>}
+ </span>;
  return <span ref={node} className="downloadFile" onClick={e=>e.stopPropagation()}>{file[2]} · {name}
  {url?<>{file[2]==='Голосовое'&&<audio controls src={url}/>}{file[2]==='Фото'&&<img src={url} alt={name}/>}<a href={url} download={/\.(png|jpe?g|webp|pdf|docx|xlsx|pptx|txt|csv|ogg|webm|m4a)$/i.test(name)?name:name+'.bin'}>Сохранить на устройство</a></>:<button type="button" onClick={open} disabled={note==='Загрузка…'}>{downloadLabel}</button>}{note}</span>
 }
