@@ -26,18 +26,19 @@ export function PWARegister(){
    if(!('serviceWorker' in navigator))return;
    const reg=await Promise.race([navigator.serviceWorker.ready,new Promise<undefined>(resolve=>setTimeout(resolve,10000))]);if(gone)return;
    if(uid){reg?.active?.postMessage({type:'account',user_id:uid});
-    if(pushAvailable()&&Notification.permission==='granted'&&!lock.current){lock.current=true;try{const sub=await enablePush(false);if(!gone)setConnected(Boolean(sub))}finally{lock.current=false}}
+    if(pushAvailable()&&Notification.permission==='granted'&&!lock.current){lock.current=true;try{const sub=await enablePush(false);if(!gone&&currentAccount.current===uid)setConnected(Boolean(sub))}finally{lock.current=false}}
    }else{setConnected(false);reg?.active?.postMessage({type:'reset'})}
+   if(uid&&pushAvailable()&&Notification.permission==='denied'){setConnected(false);setNote('Разрешите уведомления в системных настройках устройства.')}
   }catch{}}
   const resume=()=>{if(document.visibilityState==='visible')void sync()};
-  void sync();window.addEventListener('focus',resume);window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',resume);navigator.serviceWorker?.addEventListener('controllerchange',resume);
-  return()=>{gone=true;window.removeEventListener('focus',resume);window.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume);navigator.serviceWorker?.removeEventListener('controllerchange',resume)};
+  void sync();window.addEventListener('focus',resume);window.addEventListener('online',resume);window.addEventListener('chat:auth-changed',resume);window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',resume);navigator.serviceWorker?.addEventListener('controllerchange',resume);
+  return()=>{gone=true;window.removeEventListener('focus',resume);window.removeEventListener('online',resume);window.removeEventListener('chat:auth-changed',resume);window.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume);navigator.serviceWorker?.removeEventListener('controllerchange',resume)};
  },[path]);
 
- async function notifications(){if(lock.current)return;lock.current=true;setBusy(true);try{await enablePush();setConnected(true);setNote('Уведомления подключены')}catch(e){setNote(e instanceof Error?e.message:'Не удалось подключить уведомления')}finally{lock.current=false;setBusy(false)}}
+ async function notifications(){if(lock.current){setNote('Проверяем подписку. Повторите через несколько секунд.');return}lock.current=true;setBusy(true);try{await enablePush();setConnected(true);setNote('Уведомления подключены')}catch(e){setNote(e instanceof Error?e.message:'Не удалось подключить уведомления')}finally{lock.current=false;setBusy(false)}}
  function dismiss(){setHidden(true);try{sessionStorage.setItem('aiosay:pwa-dismiss:'+account,'1')}catch{}}
  if(!mobile||(!account&&(!ios||installed||path!=='/login'))||hidden||(installed&&connected)||path?.startsWith('/admin'))return null;
- return <aside aria-label="Установка AIOSAY" style={{position:'fixed',bottom:'calc(90px + env(safe-area-inset-bottom))',left:12,right:12,maxWidth:420,margin:'auto',zIndex:1000,maxHeight:'65dvh',overflowY:'auto',background:'var(--surface, #fff)',color:'var(--text, #172033)',border:'1px solid #dce4ef',borderRadius:20,padding:16,boxShadow:'0 8px 32px #0002'}}>
+ return <aside aria-label="Установка AIOSAY" style={{position:'fixed',bottom:'calc(90px + env(safe-area-inset-bottom))',left:12,right:12,maxWidth:420,margin:'auto',zIndex:1000,maxHeight:'65dvh',overflowY:'auto',background:'var(--color-surface, #fff)',color:'var(--color-text, #172033)',border:'1px solid #dce4ef',borderRadius:20,padding:16,boxShadow:'0 8px 32px #0002'}}>
  <button aria-label="Позже" onClick={dismiss} style={{float:'right',background:'transparent',border:0,fontSize:22,color:'inherit'}}>×</button>
  <strong>AIOSAY на телефоне</strong>
  {!installed&&<p>{ios?'В Safari нажмите «Поделиться» (квадрат со стрелкой вверх) → «На экран Домой» → «Добавить». Если есть переключатель «Открывать как веб-приложение», включите его. Откройте AIOSAY с нового значка и при необходимости войдите снова.':'Установите мессенджер на главный экран для быстрого доступа.'}</p>}
