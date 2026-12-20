@@ -1,5 +1,5 @@
 // Static assets only: never persist authenticated navigations or user data.
-const CACHE_NAME = 'chat-static-v5';
+const CACHE_NAME = 'chat-static-v6';
 const ASSETS = ['/icon.svg','/pwa-192.png','/pwa-512.png', '/manifest.webmanifest','/offline.html','/offline.js'];
 
 self.addEventListener('install', (event) => {
@@ -94,7 +94,7 @@ self.addEventListener('notificationclick',event=>{
 const d=event.notification.data||{},s=await state();
   const path=d.user_id===s.user_id&&uuid.test(d.chat_id)?'/?chat='+encodeURIComponent(d.chat_id):'/';
   const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-  for(const tab of tabs){if(new URL(tab.url).origin===self.location.origin){const navigated=await tab.navigate(path);if(navigated)await navigated.focus();return}}
+  for(const tab of tabs){if(new URL(tab.url).origin===self.location.origin){const navigated=await tab.navigate(path).catch(()=>null);if(navigated){await navigated.focus();return}}}
   await self.clients.openWindow(path);
  }));
 });
