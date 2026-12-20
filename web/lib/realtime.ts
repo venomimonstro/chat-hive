@@ -18,13 +18,13 @@ async function issueTicket() {
   if (!access) access = (await refreshSession())?.access_token ?? null;
   if (!access) return null;
   let response = await fetch(`${API_BASE}/api/v1/realtime/ticket`, {
-    method: 'POST', credentials: 'include', headers: { Accept: 'application/json', Authorization: `Bearer ${access}` }
+    signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined, method: 'POST', credentials: 'include', headers: { Accept: 'application/json', Authorization: `Bearer ${access}` }
   });
   if (response.status === 401) {
     const refreshed = await refreshSession();
     if (!refreshed) return null;
     response = await fetch(`${API_BASE}/api/v1/realtime/ticket`, {
-      method: 'POST', credentials: 'include', headers: { Accept: 'application/json', Authorization: `Bearer ${refreshed.access_token}` }
+      signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined, method: 'POST', credentials: 'include', headers: { Accept: 'application/json', Authorization: `Bearer ${refreshed.access_token}` }
     });
   }
   if (!response.ok) return null;
@@ -55,6 +55,19 @@ export class RealtimeClient {
     void this.connect();
   }
 
+  resume() {
+    if (this.stopped || !navigator.onLine) return;
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      try { this.socket.send(JSON.stringify({type:'ping'})); } catch { this.socket.close(); }
+      return;
+    }
+    if (this.socket?.readyState === WebSocket.CONNECTING) return;
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    if (this.socket) { this.socket = null; }
+    void this.connect();
+  }
+
   stop() {
     this.stopped = true;
     this.connectionAttempt += 1;
@@ -73,6 +86,7 @@ export class RealtimeClient {
 
   private async connect() {
     if (this.stopped || this.socket || this.connecting) return;
+    if (!navigator.onLine) { this.scheduleReconnect(); return; }
     this.connecting = true;
     const attempt = ++this.connectionAttempt;
     let ticket: Awaited<ReturnType<typeof issueTicket>>;
