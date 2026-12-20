@@ -197,8 +197,10 @@ export async function request(path: string, init: RequestInit = {}, retry = true
   // A new document/tab has no in-memory token. Restore the persistent
   // HttpOnly cookie before sending concurrent requests with empty credentials.
   if (retry && !getAccessToken() && path !== '/api/v1/auth/refresh') {
-    await refreshSession();
-    return request(path, init, false);
+    const restored = await refreshSession();
+    // A second tab may rotate access again before this request reaches the API.
+    // Permit one normal 401 recovery after a successful cold restoration.
+    return request(path, init, !!restored);
   }
   const epoch = accountEpoch;
   const headers = new Headers(init.headers);

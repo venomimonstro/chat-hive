@@ -1,12 +1,14 @@
 'use client';
-import {useEffect} from 'react';
+import {useEffect,useState} from 'react';
 import {getCurrentSession} from '../../lib/api';
 import {useLanguage} from '../../lib/language';
 import {ChatIcon} from '../../components/ChatIcon';
 
 export function WelcomeClient(){
  const en=useLanguage().language==='en';
- useEffect(()=>{let live=true;void getCurrentSession().then(s=>{if(live&&s)location.replace('/')}).catch(()=>{});return()=>{live=false}},[]);
+ const [status,setStatus]=useState<'checking'|'guest'|'error'>('checking');
+ useEffect(()=>{let live=true;void getCurrentSession().then(s=>{if(!live)return;if(s)location.replace('/');else setStatus('guest')}).catch(()=>{if(live)setStatus('error')});return()=>{live=false}},[]);
+ if(status!=='guest')return <main className="loginCanvas"><section className="loginPanel" role="status"><h1>AIOSAY</h1><p>{status==='checking'?'Открываем ваш аккаунт…':'Не удалось проверить сессию. Проверьте соединение.'}</p>{status==='error'&&<button className="uiButton" onClick={()=>location.reload()}>Повторить</button>}</section></main>;
  return <main className="landing">
   <header><strong><ChatIcon name="chat"/> AIOSAY</strong><a href="/login">{en?'Sign in':'Войти'} ↗</a></header>
   <section>
