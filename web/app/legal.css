@@ -1,0 +1,8 @@
+
+.legalAcceptance{margin-top:16px;font-size:13px;line-height:1.5;text-align:left;overflow-wrap:anywhere}
+.legalAcceptance label{display:flex!important;align-items:flex-start;gap:10px;margin:12px 0}
+.legalAcceptance input[type=checkbox]{width:20px!important;height:20px;min-width:20px;flex:0 0 20px;accent-color:#229ed9;margin:2px 0}
+.legalAcceptance a,.legalPage a{color:#087eaf;text-decoration:underline}
+.legalPage{max-width:850px;margin:auto;padding:24px 20px calc(24px + env(safe-area-inset-bottom));background:#fff;min-height:100dvh;color:#17212b;overflow-wrap:anywhere}
+.legalPage nav{display:flex;gap:24px;flex-wrap:wrap}.legalPage h1{font-size:clamp(24px,5vw,34px);line-height:1.25}.legalPage article{line-height:1.7;white-space:pre-wrap}.legalDraft{padding:14px;background:#fff3cd;border-radius:12px}
+.legalEditor section{padding:20px;margin-bottom:20px}.legalEditor label{display:grid;gap:6px;margin:16px 0}.legalEditor input,.legalEditor textarea,.legalEditor select{box-sizing:border-box;width:100%;max-width:100%;padding:12px;font:inherit;border:1px solid #cbd5df;border-radius:10px;background:#fff;color:#17212b}.legalEditor textarea{resize:vertical}.legalEditor pre{white-space:pre-wrap;overflow-wrap:anywhere}.legalActions{display:flex;gap:10px;flex-wrap:wrap}.legalEditor button{padding:10px 16px;border:1px solid #cbd5df;border-radius:10px;cursor:pointer}.legalEditor button:disabled{opacity:.5}.legalEditor details{margin-top:16px}

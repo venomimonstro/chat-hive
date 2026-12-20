@@ -19,6 +19,22 @@ func coreAPIAllowed(method, path string) bool {
 	if !strings.HasPrefix(path, "/api/v1/") {
 		return false
 	}
+	if path == "/api/v1/legal" {
+		return method == "GET"
+	}
+	if path == "/api/v1/legal/prepare" {
+		return method == "POST"
+	}
+	if path == "/api/v1/admin/legal" || path == "/api/v1/admin/legal/profile" {
+		return method == "GET" || path == "/api/v1/admin/legal/profile" && method == "PUT"
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) == 6 && strings.HasPrefix(path, "/api/v1/admin/legal/") {
+		return method == "PUT"
+	}
+	if len(parts) == 7 && strings.HasPrefix(path, "/api/v1/admin/legal/") && parts[6] == "history" {
+		return method == "GET"
+	}
 	fragments := strings.Split(strings.TrimPrefix(path, "/api/v1/"), "/")
 	match := func(verbs ...string) bool {
 		for _, verb := range verbs {

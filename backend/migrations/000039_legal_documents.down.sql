@@ -1,0 +1,1 @@
+DROP TABLE legal_acceptances,legal_receipts,legal_documents,legal_operator;

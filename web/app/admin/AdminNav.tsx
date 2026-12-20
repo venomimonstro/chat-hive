@@ -7,6 +7,7 @@ export function AdminNav({roles}:{roles:string[]}) {
   const links = [
     ['/admin/control','Пользователи и проверки',owner],
     ['/admin/integrations','Интеграции',owner],
+    ['/admin/legal','Документы и реквизиты',owner || roles.includes('legal')],
     ['/admin/product','Обзор',owner],
     ['/admin/security','Безопасность',owner || roles.includes('security')],
     ['/admin/moderation','Модерация',owner || roles.some(role=>['moderator','senior_moderator','legal','security'].includes(role))],

@@ -3,7 +3,7 @@ import {FormEvent,useEffect,useRef,useState} from 'react';
 import {Button} from '../../components/ui';
 import {confirmCall,requestCall} from '../../lib/api';
 
-export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
+export function PhoneLogin({en,close,disabled=false,beforeLogin}:{en:boolean;close:()=>void;disabled?:boolean;beforeLogin?:()=>Promise<void>}){
  const [phone,setPhone]=useState('');
  const [check,setCheck]=useState<Awaited<ReturnType<typeof requestCall>>>();
  const [error,setError]=useState('');
@@ -16,9 +16,10 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
  const remaining=Math.max(0,Math.ceil((expires-now)/1000));
  async function submit(e?:FormEvent){
   e?.preventDefault();
-  if(lock.current)return;
+  if(lock.current||disabled)return;
   lock.current=true;setBusy(true);setError('');setPending(false);
   try{
+   await beforeLogin?.();
    if(!check){
     const result=await requestCall(phone);
     setCheck(result);setNow(Date.now());setExpires(Date.now()+result.expires_in*1000);
@@ -28,9 +29,10 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
   }catch(e){setError(e instanceof Error?e.message:'Ошибка соединения')}
   finally{lock.current=false;setBusy(false)}
  }
+ const submitRef=useRef(submit);submitRef.current=submit;
  useEffect(()=>{
   if(!check)return;
-  const verify=()=>{if(document.visibilityState==='visible'&&Date.now()<expires)void submit()};
+  const verify=()=>{if(document.visibilityState==='visible'&&Date.now()<expires)void submitRef.current()};
   const timer=window.setInterval(verify,8000);
   window.addEventListener('focus',verify);
   window.addEventListener('pageshow',verify);
@@ -49,7 +51,7 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
   </div>}
   {pending&&<p role="status">{en?'Call not received yet. Wait a few seconds and check again.':'Звонок ещё не подтверждён. Подождите несколько секунд и проверьте снова.'}</p>}
   {error&&<div className="authError" role="alert">{error}</div>}
-  <Button disabled={busy||!!check&&remaining===0} type="submit">{busy?'…':check?(en?'Check call':'Проверить звонок'):(en?'Get number to call':'Получить номер для звонка')}</Button>
+  <Button disabled={disabled||busy||!!check&&remaining===0} type="submit">{busy?'…':check?(en?'Check call':'Проверить звонок'):(en?'Get number to call':'Получить номер для звонка')}</Button>
   {check&&<Button type="button" variant="secondary" disabled={busy||remaining>240} onClick={()=>{setCheck(undefined);setError('');setPending(false)}}>{en?'Change number or retry':'Изменить номер или повторить'}</Button>}
   <Button type="button" variant="ghost" disabled={busy} onClick={close}>{en?'Other sign-in methods':'Другие способы входа'}</Button>
  </form>;

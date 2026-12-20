@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { PWARegister } from '../components/PWARegister';
 import './globals.css';
+import './legal.css';
 import './auth.css';
 import './onboarding.css';
 import './profile.css';

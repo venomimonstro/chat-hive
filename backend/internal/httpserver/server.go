@@ -16,6 +16,7 @@ type OperationalGate interface {
 }
 
 type Server struct {
+	routeMiddleware  func(http.Handler) http.Handler
 	logger           *slog.Logger
 	mux              *http.ServeMux
 	readiness        func(context.Context) error
@@ -52,8 +53,15 @@ func (s *Server) SetClientIPResolver(resolve func(*http.Request) string) {
 	s.clientIPResolver = resolve
 }
 
+func (s *Server) SetRouteMiddleware(middleware func(http.Handler) http.Handler) {
+	s.routeMiddleware = middleware
+}
+
 func (s *Server) Handler() http.Handler {
 	var handler http.Handler = s.mux
+	if s.routeMiddleware != nil {
+		handler = s.routeMiddleware(handler)
+	}
 	handler = coreLaunchMiddleware(s.coreLaunch, handler)
 	handler = bodyLimitMiddleware(handler)
 	handler = loadSheddingMiddleware(s.degradedCheck, handler)

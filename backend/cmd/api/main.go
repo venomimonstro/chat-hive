@@ -22,6 +22,7 @@ import (
 	"github.com/venomimonstro/chat-hive/backend/internal/growth"
 	"github.com/venomimonstro/chat-hive/backend/internal/httpserver"
 	"github.com/venomimonstro/chat-hive/backend/internal/identity"
+	"github.com/venomimonstro/chat-hive/backend/internal/legal"
 	"github.com/venomimonstro/chat-hive/backend/internal/media"
 	"github.com/venomimonstro/chat-hive/backend/internal/messaging"
 	"github.com/venomimonstro/chat-hive/backend/internal/moderation"
@@ -160,11 +161,13 @@ func main() {
 
 	app := httpserver.New(logger)
 	app.SetCoreLaunch(coreLaunch)
+	app.SetRouteMiddleware(func(next http.Handler) http.Handler { return legal.Middleware(pool, next) })
 	// These routes are the whole first-release public product. Keep them
 	// registered even if optional future integrations are misconfigured.
 	calls := identity.NewCodeCall(pool, os.Getenv("CHAT_INTEGRATION_KEY"))
 	app.Register(func(mux *http.ServeMux) { identityHTTP.RegisterCalls(mux, calls); adminHTTP.RegisterCalls(mux, calls) })
 	app.Register(identityHTTP.Register)
+	app.Register(func(m *http.ServeMux) { legal.Register(m, pool, cfg.CookieSecure); adminHTTP.RegisterLegal(m, pool) })
 	app.Register(func(mux *http.ServeMux) { messagingHTTP.RegisterTools(mux, messagingStore) })
 	app.Register(accountDataHTTP.Register)
 	app.Register(preferencesHTTP.Register)

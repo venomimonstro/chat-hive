@@ -3,9 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { completeEmailLogin } from '../../../lib/api';
+import {LegalAcceptance} from '../../../components/LegalAcceptance';
+import {loadLegal,prepareLegal,LegalBundle} from '../../../lib/legal';
 import { useLanguage } from '../../../lib/language';
 
 export function AuthCallback() {
+  const [legal,setLegal]=useState<LegalBundle>();
+  const [terms,setTerms]=useState(true);
+  const [consent,setConsent]=useState(false);
+  const [legalError,setLegalError]=useState('');
+  useEffect(()=>{loadLegal().then(setLegal).catch(e=>setLegalError(e.message))},[]);
+  const allowed=!!legal&&terms&&(!legal.active||consent);
   const { language } = useLanguage();
   const en = language === 'en';
   const token = useRef("");
@@ -23,11 +31,12 @@ export function AuthCallback() {
 
   async function confirmLogin() {
     const value = token.current;
-    if (!value) return;
-    token.current = '';
+    if (!value||!allowed||!legal) return;
     setBusy(true);
     try {
+      await prepareLegal(legal);
       await completeEmailLogin(value);
+      token.current = "";
       router.replace('/onboarding');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось войти');
@@ -47,9 +56,10 @@ export function AuthCallback() {
 
   if (!busy) return (
     <div className="authCallbackState">
-      <h1>{en ? 'Sign in to CHAT Hive' : 'Войти в CHAT Hive'}</h1>
+      <h1>{en ? 'Sign in to AIOSAY' : 'Войти в AIOSAY'}</h1>
       <p>{en ? 'Continue only if you requested this link yourself.' : 'Продолжайте, только если сами запросили письмо на свою почту.'}</p>
-      <button className="uiButton uiButton--primary" onClick={confirmLogin}>{en ? 'Continue' : 'Подтвердить вход'}</button>
+      <LegalAcceptance bundle={legal} terms={terms} consent={consent} onTerms={setTerms} onConsent={setConsent} error={legalError}/>
+      <button disabled={!allowed} className="uiButton uiButton--primary" onClick={confirmLogin}>{en ? 'Continue' : 'Подтвердить вход'}</button>
     </div>
   );
 
