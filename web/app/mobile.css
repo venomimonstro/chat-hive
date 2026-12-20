@@ -79,3 +79,36 @@
  .messenger .hiveSearch{background:#272e38}
  .coreShell .messenger .conversationHeader,.coreShell .messenger .messageComposer{border-color:var(--color-line)}
 }
+
+/* Browser-reviewed bounds: menus scroll within short viewports; nav owns its row. */
+.topRequests{display:flex;align-items:center;gap:7px}
+.topRequests svg{display:none}
+@media(max-width:820px){
+ .topRequests svg{display:block;width:22px;height:22px}
+ .topRequests span{display:none}
+ .coreTopActions{gap:16px}
+ .coreShell .securityScreen{padding-bottom:24px}
+ .coreShell .coreSettings.profileScreen{padding-bottom:24px}
+ .profileScreen .coreAccountIdentity strong{overflow-wrap:anywhere}
+ .securitySectionHeader{flex-wrap:wrap;align-items:flex-start;gap:10px}
+ .securitySectionHeader>div{flex:1;min-width:180px}
+ .securitySectionHeader>.uiButton{flex:none}
+ .messenger .hiveMenu{top:104px;max-height:calc(100% - 116px);overflow:auto;overscroll-behavior:contain}
+ .messenger .filePanel{left:8px;right:8px;bottom:80px;width:auto;max-height:calc(100% - 154px);overflow:auto;overscroll-behavior:contain}
+ .messenger .filePanel audio{max-width:100%}
+ .messenger .toolSheet{max-height:calc(100% - 70px);overscroll-behavior:contain}
+ .messenger .newChatForm{flex-wrap:wrap}
+ .messenger .newChatForm input{flex:1;min-width:130px;min-height:44px}
+ .messenger .matchName{flex-basis:100%;overflow-wrap:anywhere}
+ .coreShell .messenger .messageComposer textarea:focus{outline:0;box-shadow:none}
+ .coreShell .messenger .messageComposer:focus-within{border-color:var(--color-accent)}
+}
+@media(min-width:1440px){
+ .coreShell .messenger{grid-template-columns:370px minmax(0,1fr)}
+ .coreShell .messenger .conversationHeader,.coreShell .messenger .messageList,.coreShell .messenger .messageComposer,.coreShell .messenger .composerContext{width:min(100%,760px)}
+ .messenger .hiveMenu{top:100px;max-height:calc(100% - 112px);overflow:auto}
+}
+/* Long peer names must clip inside their own flex column, not behind actions. */
+.messenger .peerDetailsTrigger{min-width:0;overflow:hidden;align-items:stretch}
+.messenger .peerDetailsTrigger strong,.messenger .peerDetailsTrigger span{min-width:0;width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coreShell .messenger .conversationHeader>.uiIconButton{flex-shrink:0;background:transparent;color:var(--color-muted)}

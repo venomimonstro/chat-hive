@@ -23,7 +23,7 @@ export function AppShell({ children, active = 'Чаты', wide = false }: {
             <span className="coreBrandBeta">beta</span>
           </a>
           <div className="coreTopActions">
-            <a href="/requests">{t.messageRequests}</a>
+            <a className="topRequests" href="/requests" aria-label={t.messageRequests} title={t.messageRequests}><ChatIcon name="contacts"/><span>{t.messageRequests}</span></a>
             <a href="/settings/language" aria-label={t.language}>RU / EN</a>
           </div>
         </div>
