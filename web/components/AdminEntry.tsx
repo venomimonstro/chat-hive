@@ -17,9 +17,13 @@ export function AdminEntry(){
    wait(true);fail('');
    try{
     const session=await getCurrentSession();
-    if(session?.auth_method!=='passkey')await loginWithPasskey();
+    if(session?.admin_password_login){
+     if(session.auth_method!=='password'&&session.auth_method!=='passkey'){
+      location.assign('/login?next=/admin/integrations');return;
+     }
+    }else if(session?.auth_method!=='passkey')await loginWithPasskey();
     location.assign('/admin/integrations');
-   }catch{fail('Вход не подтверждён. Повторите попытку или добавьте ключ доступа.')}
+   }catch{fail('Вход не подтверждён. Войдите заново подходящим способом.')}
    finally{wait(false)}
   }}>{busy?'Вход…':'Админка'}</button>
   {error&&<p role="alert">{error} <a href="/settings/security">Открыть настройки</a></p>}

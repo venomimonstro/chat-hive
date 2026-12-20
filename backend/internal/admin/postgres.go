@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/venomimonstro/chat-hive/backend/internal/identity"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -43,6 +45,12 @@ func (s *PostgresStore) Principal(ctx context.Context, userID string) (Principal
 	}
 	if len(principal.Roles) == 0 {
 		return Principal{}, ErrForbidden
+	}
+	rows.Close()
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_identities
+ WHERE user_id=$1::uuid AND provider='email' AND verified_at IS NOT NULL AND email_normalized=$2)`,
+		userID, identity.PasswordAdminEmail).Scan(&principal.PasswordOwner); err != nil {
+		return Principal{}, err
 	}
 	return principal, nil
 }

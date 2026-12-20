@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/venomimonstro/chat-hive/backend/internal/identity"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -104,7 +106,12 @@ func main() {
 	if _, err := tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", userID); err != nil {
 		fatal("lock account: " + err.Error())
 	}
-	{
+	if email == identity.PasswordAdminEmail && role == "owner" {
+		var hasPassword bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM user_passwords WHERE user_id=$1::uuid)", userID).Scan(&hasPassword); err != nil || !hasPassword {
+			fatal("set an account password through verified email registration/reset before granting owner")
+		}
+	} else {
 		var passkeys int
 		if err := tx.QueryRow(ctx, `
 			SELECT count(*) FROM passkey_credentials WHERE user_id=$1::uuid`, userID).Scan(&passkeys); err != nil {

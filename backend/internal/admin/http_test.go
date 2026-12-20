@@ -32,3 +32,27 @@ func TestRequiresPasskeyStepUp(t *testing.T) {
 		})
 	}
 }
+
+func TestDesignatedOwnerPasswordAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		verified bool
+		roles    []string
+		method   string
+		want     bool
+	}{
+		{"designated owner password", true, []string{"owner"}, "password", false},
+		{"other owner password", false, []string{"owner"}, "password", true},
+		{"unverified owner", false, []string{"owner"}, "password", true},
+		{"designated moderator", true, []string{"moderator"}, "password", true},
+		{"designated owner email code", true, []string{"owner"}, "email", true},
+		{"designated owner phone", true, []string{"owner"}, "phone", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := requiresPasskeyStepUp(Principal{PasswordOwner: tc.verified, Roles: tc.roles}, identity.AuthenticatedSession{AuthMethod: tc.method})
+			if got != tc.want {
+				t.Fatalf("requires step-up %v want %v", got, tc.want)
+			}
+		})
+	}
+}

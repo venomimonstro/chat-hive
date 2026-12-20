@@ -14,8 +14,9 @@ var (
 )
 
 type Principal struct {
-	UserID string   `json:"user_id"`
-	Roles  []string `json:"roles"`
+	PasswordOwner bool     `json:"-"`
+	UserID        string   `json:"user_id"`
+	Roles         []string `json:"roles"`
 }
 
 type Case struct {

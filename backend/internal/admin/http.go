@@ -273,7 +273,17 @@ func (h *HTTPHandler) privilegedPrincipal(w http.ResponseWriter, r *http.Request
 }
 
 func requiresPasskeyStepUp(principal Principal, session identity.AuthenticatedSession) bool {
-	return session.AuthMethod != "passkey"
+	if session.AuthMethod == "passkey" {
+		return false
+	}
+	if session.AuthMethod == "password" && principal.PasswordOwner {
+		for _, role := range principal.Roles {
+			if role == "owner" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (h *HTTPHandler) audit(r *http.Request, principal Principal, action, targetType, targetID, reason string) {

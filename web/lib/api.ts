@@ -19,7 +19,7 @@ let credentialGeneration = 0;
 // session lookup across these consumers instead of sending 2–4 identical
 // authenticated GETs on every navigation. Explicit credential changes clear it.
 type CurrentSession = {
-  user_id: string; session_id: string; admin_entry?: boolean;
+  user_id: string; session_id: string; admin_entry?: boolean; admin_password_login?: boolean;
   auth_method: 'legacy' | 'email' | 'phone' | 'yandex' | 'passkey' | 'password'; expires_at: string
 };
 let sessionLookup: Promise<CurrentSession | null> | null = null;
