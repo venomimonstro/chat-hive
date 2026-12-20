@@ -141,7 +141,6 @@ export function signalSessionBoundary() {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   const reset = () => {
     if (!memoryAccessToken && !pendingRefresh) return;
-    document.documentElement.style.visibility = 'hidden';
     setAccessToken(null);
     window.location.replace('/login');
   };
@@ -154,8 +153,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   } catch {}
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
-      document.documentElement.style.visibility = 'hidden';
-      window.location.reload();
+      sessionLookup = null;
+      sessionUntil = 0;
+      void getCurrentSession().then(session => { if (!session && memoryAccessToken) setAccessToken(null); }).catch(() => undefined);
     }
   });
 }
