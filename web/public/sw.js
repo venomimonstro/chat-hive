@@ -1,11 +1,11 @@
 // Static assets only: never persist authenticated navigations or user data.
-const CACHE_NAME = 'chat-static-v6';
+const CACHE_NAME = 'chat-static-v7';
 const ASSETS = ['/icon.svg','/pwa-192.png','/pwa-512.png', '/manifest.webmanifest','/offline.html','/offline.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => Promise.allSettled(ASSETS.map(asset => cache.add(asset))))
       .then(() => self.skipWaiting())
   );
 });
@@ -27,7 +27,7 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if(request.method==='GET' && request.mode==='navigate' && url.origin===self.location.origin && url.pathname==='/'){
-    event.respondWith(fetch(request).catch(async()=>{
+    event.respondWith(fetch(request).then(response=>{if(response.status>=500)throw Error('upstream unavailable');return response}).catch(async()=>{
       const cache=await caches.open(CACHE_NAME);
       const shell=await cache.match('/offline.html');
       if(!shell)return Response.error();
@@ -78,20 +78,21 @@ self.addEventListener('push',event=>{
  event.waitUntil(serial(async()=>{
   let d;try{d=event.data.json()}catch{return}
   if(d.type!=='message'||!uuid.test(d.chat_id)||!uuid.test(d.user_id)||!Number.isSafeInteger(d.sequence)||d.sequence<1)return;
-  const s=await state();
+  const s=await state().catch(()=>null);
+  if(!s)return; // Never expose another account's notification when scope is unavailable.
   if(s.user_id!==d.user_id||(s.reads[d.chat_id]||0)>=d.sequence)return;
   // An out-of-order delivery must never replace a newer notification.
   const tag='aiosay:'+d.chat_id;
-  const old=await self.registration.getNotifications({tag});
+  const old=await self.registration.getNotifications({tag}).catch(()=>[]);
   if(old.some(n=>(n.data?.sequence||0)>=d.sequence))return;
-  await self.registration.showNotification('AIOSAY',{body:'Новое сообщение',tag,icon:'/pwa-192.png',badge:'/icon.svg',data:d});
+  await self.registration.showNotification('AIOSAY',{body:'Новое сообщение',tag,icon:'/pwa-192.png',badge:'/pwa-192.png',data:d});
 
  }));
 });
 self.addEventListener('notificationclick',event=>{
  event.notification.close();
  event.waitUntil(serial(async()=>{
-const d=event.notification.data||{},s=await state();
+const d=event.notification.data||{},s=await state().catch(()=>({user_id:''}));
   const path=d.user_id===s.user_id&&uuid.test(d.chat_id)?'/?chat='+encodeURIComponent(d.chat_id):'/';
   const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
   for(const tab of tabs){if(new URL(tab.url).origin===self.location.origin){const navigated=await tab.navigate(path).catch(()=>null);if(navigated){await navigated.focus();return}}}
