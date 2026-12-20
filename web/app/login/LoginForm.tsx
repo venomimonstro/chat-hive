@@ -64,7 +64,7 @@ export function LoginForm() {
     await run(async()=>{
       if(mode==='password')await loginWithPassword(email,password);
       else if(setup)await completePasswordRegistration(email,code.trim().toUpperCase(),password);
-      else await completeEmailLogin(code.trim().toUpperCase());
+      else await completeEmailLogin(code.trim(),email);
       window.location.replace('/onboarding');
     });
   }
@@ -72,10 +72,10 @@ export function LoginForm() {
     <span className="eyebrow">AIOSAY</span>
     {phoneMode?<><h1>Вход по телефону</h1><PhoneLogin en={false} close={()=>setPhoneMode(false)}/></>:<>
     <h1>{mode==='register'?'Регистрация':mode==='reset'?'Новый пароль':'Вход'}</h1>
-    <p>{sent?'Введите код из письма. Он действителен 15 минут.':setup?'Подтвердите электронную почту и создайте пароль.':mode==='code'?'Получите одноразовый код на почту.':'Войдите с электронной почтой и паролем.'}</p>
+    <p>{sent?'Введите код из письма. Он действителен 5 минут.':setup?'Подтвердите электронную почту и создайте пароль.':mode==='code'?'Получите одноразовый код на почту.':'Войдите с электронной почтой и паролем.'}</p>
     <form className="authForm" onSubmit={submit}>
       <label><span>Электронная почта</span><input type="email" autoComplete="email" maxLength={254} required disabled={sent||busy} value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label>
-      {sent&&<label><span>Код из письма</span><input autoComplete="one-time-code" required disabled={busy} minLength={13} maxLength={13} value={code} onChange={e=>setCode(e.target.value.toUpperCase())} placeholder="Введите код"/></label>}
+      {sent&&<label><span>Код из письма</span><input autoComplete="one-time-code" required disabled={busy} inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))} placeholder="Введите код"/></label>}
       {(mode==='password'||(sent&&setup))&&<label><span>{setup?'Новый пароль (от 12 символов)':'Пароль'}</span><input type="password" autoComplete={setup?'new-password':'current-password'} required minLength={setup?12:undefined} maxLength={512} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>}
       {sent&&setup&&<label><span>Повторите пароль</span><input type="password" autoComplete="new-password" required minLength={12} maxLength={512} disabled={busy} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>}
       {error&&<div className="authError" role="alert">{error}</div>}

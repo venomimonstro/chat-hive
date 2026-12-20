@@ -89,7 +89,7 @@ func (h *HTTPHandler) passwordComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	email, err := normalizeEmail(b.Email)
 	code := strings.ToUpper(strings.TrimSpace(b.Token))
-	if err != nil || len(code) != 13 {
+	if err != nil || (!isEmailCode(code) && len(code) != 13) {
 		writeAPIError(w, 400, "invalid_login_link", "Проверьте почту и код подтверждения")
 		return
 	}
@@ -102,9 +102,18 @@ func (h *HTTPHandler) passwordComplete(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 503, "temporarily_unavailable", "Вход временно недоступен")
 		return
 	}
-	// Reject invalid proof before allocating memory for Argon2.
+	var tokenHash []byte
+	if isEmailCode(code) {
+		tokenHash, err = db.emailCodeProof(r.Context(), email, code, h.clientIP(r))
+	} else {
+		tokenHash = hashToken(code)
+	}
+	if err != nil {
+		h.passwordError(w, err)
+		return
+	}
 	var exists bool
-	err = db.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM login_challenges WHERE email_normalized=$1 AND token_hash=$2 AND consumed_at IS NULL AND expires_at>now())`, email, hashToken(code)).Scan(&exists)
+	err = db.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM login_challenges WHERE email_normalized=$1 AND token_hash=$2 AND consumed_at IS NULL AND expires_at>now())`, email, tokenHash).Scan(&exists)
 	if err != nil {
 		h.passwordError(w, err)
 		return
@@ -113,6 +122,7 @@ func (h *HTTPHandler) passwordComplete(w http.ResponseWriter, r *http.Request) {
 		h.passwordError(w, ErrInvalidChallenge)
 		return
 	}
+
 	select {
 	case passwordWorkers <- struct{}{}:
 		defer func() { <-passwordWorkers }()
@@ -125,12 +135,12 @@ func (h *HTTPHandler) passwordComplete(w http.ResponseWriter, r *http.Request) {
 		h.passwordError(w, err)
 		return
 	}
-	id, err := db.consumeEmailProof(r.Context(), hashToken(code), h.service.now(), email, secret)
+	id, err := db.consumeEmailProof(r.Context(), tokenHash, h.service.now(), email, secret)
 	if err != nil {
 		h.passwordError(w, err)
 		return
 	}
-	tokens, err := h.service.sessionForMethod(r.Context(), id, r.UserAgent(), h.clientIP(r), "email")
+	tokens, err := h.service.sessionForMethod(r.Context(), id, r.UserAgent(), h.clientIP(r), "password")
 	if err != nil {
 		h.passwordError(w, err)
 		return
@@ -184,6 +194,10 @@ func (h *HTTPHandler) passwordLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !verifyPassword(b.Password, secret) || id == "" {
 		h.passwordError(w, errInvalidPassword)
+		return
+	}
+	if err = provisionPasswordOwner(ctx, tx, id, email); err != nil {
+		h.passwordError(w, err)
 		return
 	}
 	tokens, access, refresh, err := h.service.newSessionTokens(h.service.now())

@@ -53,10 +53,10 @@ func NewSMTPMagicLinkSender(config SMTPConfig) (*SMTPMagicLinkSender, error) {
 func (s *SMTPMagicLinkSender) SendMagicLink(ctx context.Context, email, rawToken string) error {
 	link := strings.TrimRight(s.config.BaseURL, "/") + "#token=" + url.QueryEscape(rawToken)
 	body := "Войдите в CHAT по одноразовой ссылке\r\n\r\n" + link + "\r\n"
-	if len(rawToken) == 13 {
-		body = "Одноразовый код входа в CHAT\r\n\r\n" + rawToken + "\r\n"
+	if isEmailCode(rawToken) || len(rawToken) == 13 {
+		body = "Код входа в AIOSAY\r\n\r\n" + rawToken + "\r\n"
 	}
-	return s.SendNotification(ctx, email, "Вход в CHAT", body+"Никому не сообщайте данные входа. Срок действия 15 минут.")
+	return s.SendNotification(ctx, email, "Вход в AIOSAY", body+"Никому не сообщайте данные входа. Код действует 5 минут; ссылка — 15 минут.")
 }
 
 func (s *SMTPMagicLinkSender) SendNotification(ctx context.Context, email, title, body string) error {

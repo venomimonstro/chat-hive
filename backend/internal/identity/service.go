@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base32"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -130,22 +129,24 @@ func (s *Service) startEmail(ctx context.Context, email, requestIP, method strin
 	if err != nil {
 		return fmt.Errorf("generate login token: %w", err)
 	}
+	shortCode := ""
+	expiry := now.Add(s.challengeTTL)
 	if db, ok := s.store.(*PostgresStore); ok {
 		var code bool
 		if err := db.pool.QueryRow(ctx, "SELECT code FROM mail_policy").Scan(&code); err != nil {
 			return err
 		}
-		if method == "code" || code && method == "" {
-			var seed [8]byte
-			if _, err := rand.Read(seed[:]); err != nil {
+		if method == "code" || (code && method == "") {
+			shortCode, err = newEmailCode()
+			if err != nil {
 				return err
 			}
-			rawToken = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(seed[:])
-			tokenHash = hashToken(rawToken)
+			rawToken = shortCode
+			expiry = now.Add(5 * time.Minute)
 		}
 	}
 	if db, ok := s.store.(*PostgresStore); ok {
-		err = db.reserveChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL), now.Add(-s.attemptWindow), s.attemptLimit)
+		err = db.reserveChallenge(ctx, normalized, tokenHash, requestIP, expiry, now.Add(-s.attemptWindow), s.attemptLimit, shortCode)
 	} else {
 		err = s.store.CreateLoginChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL))
 	}

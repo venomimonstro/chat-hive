@@ -84,16 +84,27 @@ func (h *HTTPHandler) startEmail(w http.ResponseWriter, r *http.Request) {
 func (h *HTTPHandler) completeEmail(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token string `json:"token"`
+		Email string `json:"email"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
 
-	tokens, err := h.service.CompleteEmailLogin(r.Context(), body.Token, r.UserAgent(), h.clientIP(r))
+	var tokens SessionTokens
+	var err error
+	if isEmailCode(strings.TrimSpace(body.Token)) {
+		tokens, err = h.service.CompleteEmailCodeLogin(r.Context(), body.Email, strings.TrimSpace(body.Token), r.UserAgent(), h.clientIP(r))
+	} else {
+		tokens, err = h.service.CompleteEmailLogin(r.Context(), body.Token, r.UserAgent(), h.clientIP(r))
+	}
+	if errors.Is(err, ErrRateLimited) {
+		writeAPIError(w, 429, "rate_limited", "Слишком много попыток. Повторите позже.")
+		return
+	}
 	if err != nil {
 		if errors.Is(err, ErrInvalidChallenge) {
-			writeAPIError(w, http.StatusUnauthorized, "invalid_login_link", "Login link is invalid or expired")
+			writeAPIError(w, http.StatusUnauthorized, "invalid_login_link", "Код неверный или истёк. Запросите новый.")
 			return
 		}
 		h.logger.Error("complete email login failed", "error", err)

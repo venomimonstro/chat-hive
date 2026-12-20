@@ -249,8 +249,8 @@ export async function startEmailLogin(email: string, method='') {
   if (!response.ok) throw new Error(await parseError(response));
 }
 
-export async function completeEmailLogin(token: string): Promise<SessionPayload> {
-  const response = await request('/api/v1/auth/email/complete', { method: 'POST', body: JSON.stringify({ token }) }, false);
+export async function completeEmailLogin(token: string, email = ""): Promise<SessionPayload> {
+  const response = await request('/api/v1/auth/email/complete', { method: 'POST', body: JSON.stringify({ token, email }) }, false);
   if (!response.ok) throw new Error(await parseError(response));
   const payload = await response.json() as SessionPayload;
   setAccessToken(payload.access_token,payload.user_id);

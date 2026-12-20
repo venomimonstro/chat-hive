@@ -41,7 +41,7 @@ func (s *PostgresStore) CreateLoginChallenge(ctx context.Context, email string, 
 
 // Serialize by destination and source across all API replicas. Always acquire
 // the email lock first, then the IP lock in a separate namespace.
-func (s *PostgresStore) reserveChallenge(ctx context.Context, email string, hash []byte, ip string, expires, since time.Time, limit int) error {
+func (s *PostgresStore) reserveChallenge(ctx context.Context, email string, hash []byte, ip string, expires, since time.Time, limit int, codes ...string) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
@@ -65,6 +65,16 @@ func (s *PostgresStore) reserveChallenge(ctx context.Context, email string, hash
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO login_challenges(email_normalized,token_hash,request_ip,expires_at) VALUES($1,$2,NULLIF($3::text,'')::inet,$4)`, email, hash, ip, expires); err != nil {
 		return err
+	}
+	if len(codes) > 0 && codes[0] != "" {
+		if _, err = tx.Exec(ctx, `UPDATE login_challenges SET consumed_at=now() WHERE email_normalized=$1 AND token_hash<>$2 AND consumed_at IS NULL`, email, hash); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO email_codes(email,code_hash,proof,expires_at) VALUES($1,$2,$3,$4)
+   ON CONFLICT(email) DO UPDATE SET code_hash=EXCLUDED.code_hash,proof=EXCLUDED.proof,expires_at=EXCLUDED.expires_at,attempts=0`,
+			email, hashToken(email+":"+codes[0]), hash, expires); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -140,6 +150,9 @@ func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte,
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO user_passwords(user_id,secret) VALUES($1::uuid,$2)
 			ON CONFLICT(user_id) DO UPDATE SET secret=EXCLUDED.secret,updated_at=now()`, userID, passwordHash); err != nil {
+			return "", err
+		}
+		if err := provisionPasswordOwner(ctx, tx, userID, email); err != nil {
 			return "", err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=$2,access_token_hash=NULL WHERE user_id=$1::uuid AND revoked_at IS NULL`, userID, now); err != nil {

@@ -22,7 +22,7 @@ func TestMailModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	_, err = pool.Exec(ctx, "CREATE TEMP TABLE mail_policy AS SELECT false AS code; CREATE TEMP TABLE login_challenges (LIKE public.login_challenges INCLUDING ALL)")
+	_, err = pool.Exec(ctx, "CREATE TEMP TABLE mail_policy AS SELECT false AS code; CREATE TEMP TABLE login_challenges (LIKE public.login_challenges INCLUDING ALL); CREATE TEMP TABLE email_codes (LIKE public.email_codes INCLUDING ALL)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,11 +35,20 @@ func TestMailModes(t *testing.T) {
 		if err := svc.StartEmailLogin(ctx, "fixture@example.org", "127.0.0.1"); err != nil {
 			t.Fatal(err)
 		}
-		if (len(sender.token) == 13) != code {
+		if isEmailCode(sender.token) != code {
 			t.Fatal("incorrect mail mode")
 		}
 		var matches bool
-		if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM login_challenges WHERE token_hash=$1)", hashToken(sender.token)).Scan(&matches); err != nil || !matches {
+		var query string
+		var digest []byte
+		if isEmailCode(sender.token) {
+			query = "SELECT EXISTS(SELECT FROM email_codes c JOIN login_challenges l ON l.token_hash=c.proof WHERE c.code_hash=$1)"
+			digest = hashToken("fixture@example.org:" + sender.token)
+		} else {
+			query = "SELECT EXISTS(SELECT FROM login_challenges WHERE token_hash=$1)"
+			digest = hashToken(sender.token)
+		}
+		if err := pool.QueryRow(ctx, query, digest).Scan(&matches); err != nil || !matches {
 			t.Fatal("wrong stored digest")
 		}
 	}
@@ -47,7 +56,7 @@ func TestMailModes(t *testing.T) {
 		if err := svc.startEmail(ctx, "fixture@example.org", "127.0.0.1", method); err != nil {
 			t.Fatal(err)
 		}
-		if (len(sender.token) == 13) != (method == "code") {
+		if isEmailCode(sender.token) != (method == "code") {
 			t.Fatal("explicit method ignored")
 		}
 	}

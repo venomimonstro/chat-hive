@@ -46,6 +46,50 @@ func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 	}
 	m.HandleFunc("GET /api/v1/me/phone-privacy", privacy)
 	m.HandleFunc("PUT /api/v1/me/phone-privacy", privacy)
+	m.HandleFunc("POST /api/v1/contacts/search", func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := h.guard.Required(w, r)
+		if !ok {
+			return
+		}
+		var body struct {
+			Query string `json:"query"`
+		}
+		if decodeJSON(w, r, &body) != nil || len(body.Query) > 80 {
+			writeError(w, 400, "invalid", "Укажите имя или ник")
+			return
+		}
+		query := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(body.Query), "@"))
+		if len([]rune(query)) < 3 {
+			writeJSON(w, 200, map[string]any{"items": []any{}})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		rows, err := s.pool.Query(ctx, `SELECT p.username,p.display_name FROM profiles p JOIN users u ON u.id=p.user_id
+   WHERE p.user_id<>$1::uuid AND u.status='active' AND p.onboarding_completed_at IS NOT NULL
+   AND (starts_with(hive_fold(p.username),$2) OR starts_with(hive_fold(p.display_name),$2))
+   AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.user_id) OR (b.blocked_id=$1 AND b.blocker_id=p.user_id))
+   ORDER BY (lower(p.username)=$2) DESC,p.username LIMIT 10`, actor.UserID, query)
+		if err != nil {
+			writeError(w, 503, "unavailable", "Поиск временно недоступен")
+			return
+		}
+		defer rows.Close()
+		items := []map[string]string{}
+		for rows.Next() {
+			var nick, name string
+			if rows.Scan(&nick, &name) != nil {
+				writeError(w, 503, "unavailable", "Ошибка поиска")
+				return
+			}
+			items = append(items, map[string]string{"username": nick, "name": name})
+		}
+		if rows.Err() != nil {
+			writeError(w, 503, "unavailable", "Ошибка поиска")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": items})
+	})
 	m.HandleFunc("POST /api/v1/contacts/resolve", func(w http.ResponseWriter, r *http.Request) {
 		a, ok := h.guard.Required(w, r)
 		if !ok {

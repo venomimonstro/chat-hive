@@ -51,7 +51,7 @@ func TestPasswordEmailFlow(t *testing.T) {
 	login := "/api/v1/auth/password/login"
 	post(start, map[string]string{"email": email, "method": "code"}, 202)
 	code := sender.token
-	if len(code) != 13 {
+	if !isEmailCode(code) {
 		t.Fatal("not a code")
 	}
 	post(complete, map[string]string{"email": "other@example.org", "token": code, "password": pass}, 401)
@@ -73,7 +73,7 @@ func TestPasswordEmailFlow(t *testing.T) {
 	post(login, map[string]string{"email": email, "password": pass}, 401)
 	post(login, map[string]string{"email": email, "password": next}, 200)
 	post(start, map[string]string{"email": email, "method": "code"}, 202)
-	third := post("/api/v1/auth/email/complete", map[string]string{"token": sender.token}, 200)
+	third := post("/api/v1/auth/email/complete", map[string]string{"token": sender.token, "email": email}, 200)
 	if third["user_id"] != first["user_id"] {
 		t.Fatal("code login changed identity")
 	}

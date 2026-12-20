@@ -91,6 +91,31 @@ export function ChatsClient() {
     document.addEventListener('visibilitychange',check);
     return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check)};
   },[userId]);
+  const [userMatches,setUserMatches]=useState<{username:string;name:string}[]>([]);
+  const [userSearchBusy,setUserSearchBusy]=useState(false),[userSearchError,setUserSearchError]=useState('');
+  useEffect(()=>{
+    let live=true;setUserMatches([]);setUserSearchError('');
+    if(!userId||search.trim().replace(/^@/,'').length<3){setUserSearchBusy(false);return}
+    setUserSearchBusy(true);
+    const timer=setTimeout(()=>{
+      void chatTool<{items:{username:string;name:string}[]}>('contacts/search',{query:search.trim()})
+        .then(data=>{if(live)setUserMatches(data.items||[])})
+        .catch(()=>{if(live)setUserSearchError('Не удалось выполнить поиск пользователей. Повторите позже.')})
+        .finally(()=>{if(live)setUserSearchBusy(false)});
+    },600);
+    return()=>{live=false;clearTimeout(timer)};
+  },[search,userId]);
+  async function openUser(username:string){
+    if(createPendingRef.current)return;
+    const owner=accountRef.current;
+    createPendingRef.current=true;setCreatingChat(true);setError('');
+    try{
+      const chat=await ensureDirectChat(username);
+      if(accountRef.current!==owner)return;
+      setSearch('');setFolder('all');setShowNewChat(false);setChats(rows=>[chat,...rows.filter(c=>c.chat_id!==chat.chat_id)]);chooseChat(chat);
+    }catch(e){setError(e instanceof Error?e.message:'Не удалось открыть диалог')}
+    finally{createPendingRef.current=false;setCreatingChat(false)}
+  }
   const [newUsername, setNewUsername] = useState('');
   const [showNewChat, setShowNewChat] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
@@ -1038,6 +1063,15 @@ export function ChatsClient() {
           {showOfflineWarning ? <div className="networkBanner" role="status">{language === 'en' ? 'Offline. Messages will be queued on this device.' : 'Нет интернета. Сообщения будут сохранены в очереди на устройстве.'}</div> : null}
 
           <div className="chatList" aria-label={t.chats} role="region">
+            {!search&&<button className="chatRow chatRowButton savedChatRow" onClick={()=>{chooseChat(null);setFolder('favorites')}}><Avatar name="Избранное"/><div className="chatCopy"><strong>Избранное</strong><span>Сообщения и заметки для себя</span></div></button>}
+            {search.trim().replace(/^@/,'').length>=3&&<section className="userSearchResults" aria-label="Найденные пользователи">
+              <strong>Пользователи</strong>
+              {userSearchBusy&&<p role="status">Поиск…</p>}
+              {userSearchError&&<p role="alert">{userSearchError}</p>}
+              {!userSearchBusy&&!userSearchError&&!userMatches.length&&<p>Пользователи не найдены. Ищите по нику или началу имени.</p>}
+              {userMatches.map(person=><button className="chatRow chatRowButton" disabled={creatingChat} key={person.username} onClick={()=>void openUser(person.username)}><Avatar name={person.name}/><div className="chatCopy"><strong>{person.name}</strong><span>@{person.username} · Написать</span></div></button>)}
+            </section>}
+
             <>
             {loading ? <div className="chatSkeletons"  aria-label={t.loadingChats}>
               {[1,2,3,4,5].map((item) => <div className="chatSkeletonRow" key={item}>

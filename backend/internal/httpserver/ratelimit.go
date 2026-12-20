@@ -120,7 +120,7 @@ func rateLimitMiddleware(limiter *RateLimiter, sink SecurityEventSink, resolveCl
 			rate, burst, bucketName = 0.2, 6, "group-write"
 		case strings.HasSuffix(r.URL.Path, "/files"):
 			rate, burst, bucketName = 6, 20, "file-upload"
-		case r.URL.Path == "/api/v1/contacts/resolve":
+		case r.URL.Path == "/api/v1/contacts/resolve" || r.URL.Path == "/api/v1/contacts/search":
 			rate, burst, bucketName = 0.1, 6, "contacts"
 		case strings.HasSuffix(r.URL.Path, "/search"):
 			rate, burst, bucketName = 1, 5, "history-search"

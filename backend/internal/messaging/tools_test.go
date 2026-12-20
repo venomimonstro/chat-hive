@@ -67,6 +67,9 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	const phone = `{"query":"+79000000011"}`
+	if !strings.Contains(call(a, "POST", "contacts/search", `{"query":"test"}`, 200), "test"+other[:8]) {
+		t.Fatal("global user search missing public profile")
+	}
 	call(a, "POST", "contacts/resolve", phone, 404)
 	call(b, "PUT", "me/phone-privacy", `{"open":true}`, 200)
 	if strings.Contains(call(a, "POST", "contacts/resolve", phone, 200), "79000000011") {

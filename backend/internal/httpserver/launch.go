@@ -34,7 +34,7 @@ func coreAPIAllowed(method, path string) bool {
 	if path == "/api/v1/me/phone-privacy" || path == "/api/v1/me/reminders" {
 		return match("GET", "PUT")
 	}
-	if path == "/api/v1/contacts/resolve" || (len(fragments) == 3 && fragments[0] == "chats" && fragments[2] == "search") {
+	if path == "/api/v1/contacts/search" || path == "/api/v1/contacts/resolve" || (len(fragments) == 3 && fragments[0] == "chats" && fragments[2] == "search") {
 		return match("POST")
 	}
 	if path == "/api/v1/notifications/key" {

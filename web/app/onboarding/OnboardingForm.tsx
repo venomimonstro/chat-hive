@@ -1,6 +1,7 @@
 'use client';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {takeReturnTo} from '../../lib/returnTo';
 import { Button, Surface } from '../../components/ui';
 import { completeOnboarding, getProfile } from '../../lib/api';
 import { useLanguage } from '../../lib/language';
@@ -19,7 +20,7 @@ export function OnboardingForm() {
     let active=true;
     void getProfile().then(profile => {
       if (!active) return;
-      if (profile.completed) { router.replace('/'); return; }
+      if (profile.completed) { router.replace(takeReturnTo('/')); return; }
       setUsername(profile.username ?? '');
       setDisplayName(profile.display_name ?? '');
       setBio(profile.bio ?? '');
@@ -35,7 +36,7 @@ export function OnboardingForm() {
     setSaving(true);setError('');
     try {
       await completeOnboarding({username:username.trim(),display_name:displayName.trim(),bio:bio.trim(),interests:[]});
-      router.replace('/');
+      router.replace(takeReturnTo('/'));
     } catch(err) {setError(err instanceof Error?err.message:t.accountError)}
     finally {setSaving(false)}
   }
