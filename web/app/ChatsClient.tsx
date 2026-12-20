@@ -8,6 +8,7 @@ import {TabAlerts} from '../components/TabAlerts';
 import {Rooms} from '../components/Rooms';
 import {GroupMember,listGroupMembers,getGroup} from '../lib/api';
 import {Attach,Content} from '../components/Transfer';
+import {Sticker,stickerPacks} from '../components/Stickers';
 import {HistorySearch} from '../components/ChatTools';
 import {chatTool} from '../lib/api';
 import { ChatIcon } from '../components/ChatIcon';
@@ -72,6 +73,7 @@ export function ChatsClient() {
   const [finding,find]=useState(false);
   const [emoji,pick]=useState(false);
   const [emojiCategory,setEmojiCategory]=useState(0);
+  const [stickerPack,setStickerPack]=useState(0);
   const [recentEmoji,setRecentEmoji]=useState<string[]>([]);
   const emojiGroups=[['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😉','😍','🥰','😘','😎','🥳','🤔','🙄','😏','😢','😭','😱','😴','😇','😡','🤩','😋','🤗','🫡'],['👍','👎','👏','🙌','🙏','👌','✌️','🤝','💪','👋','🤞','🫶'],['❤️','💙','💚','💜','🖤','🤍','💔','💕','💖','🔥','💯','✅','✨','🎉','🎁','🌹'],['☕','🍕','🍔','🍰','🍎','🐱','🐶','🌞','🌙','🌈','🚀','🚗','⚽','🎵','🏠','💻']];
   const emojiSelection=useRef({start:0,end:0});
@@ -1227,7 +1229,7 @@ export function ChatsClient() {
                   <button type="button" onClick={cancelComposerContext} aria-label={t.cancel}>✕</button>
                 </div>
               ) : null}
-              {emoji&&<div className="emojiPanel"><div className="emojiTabs">{['😀','👍','❤️','🌞','🕘'].map((tab,i)=><button type="button" key={tab} aria-label={['Лица','Жесты','Символы','Разное','Недавние'][i]} aria-pressed={emojiCategory===i} onMouseDown={e=>e.preventDefault()} onClick={()=>setEmojiCategory(i)}>{tab}</button>)}<button type="button" aria-label="Закрыть эмодзи" onClick={()=>pick(false)}>×</button></div><div className="emojiGrid">{(emojiCategory===4?recentEmoji:emojiGroups[emojiCategory]).map(icon=><button key={icon} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{
+              {emoji&&<div className="emojiPanel"><div className="emojiTabs">{['😀','👍','❤️','🌞','🕘','🐱'].map((tab,i)=><button type="button" key={tab} aria-label={['Лица','Жесты','Символы','Разное','Недавние','Стикеры'][i]} aria-pressed={emojiCategory===i} onMouseDown={e=>e.preventDefault()} onClick={()=>setEmojiCategory(i)}>{tab}</button>)}<button type="button" aria-label="Закрыть эмодзи" onClick={()=>pick(false)}>×</button></div>{emojiCategory===5?<div className="stickerPicker"><div className="stickerTabs">{stickerPacks.map((p,i)=><button type="button" key={p.name} aria-pressed={stickerPack===i} onClick={()=>setStickerPack(i)}>{p.name}</button>)}</div><div className="stickerGrid">{stickerPacks[stickerPack].items.map(id=><button type="button" key={id} disabled={!!editing||!!(selected.request_pending&&selected.last_message)} onClick={()=>void send(undefined,"sticker:"+id)}><Sticker id={id}/></button>)}</div></div>:<div className="emojiGrid">{(emojiCategory===4?recentEmoji:emojiGroups[emojiCategory]).map(icon=><button key={icon} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{
                 const box=composer.current;if(!box)return;
                 const at=Math.min(draft.length,emojiSelection.current.start);
                 const value=draft.slice(0,at)+icon+draft.slice(Math.min(draft.length,emojiSelection.current.end));
@@ -1236,7 +1238,7 @@ export function ChatsClient() {
                 setRecentEmoji(old=>[icon,...old.filter(x=>x!==icon)].slice(0,24));
                 emojiSelection.current={start:at+icon.length,end:at+icon.length};
                 if(!window.matchMedia('(pointer:coarse)').matches)box.focus();requestAnimationFrame(()=>box.setSelectionRange(at+icon.length,at+icon.length));
-              }}>{icon}</button>)}</div></div>}
+              }}>{icon}</button>)}</div>}</div>}
               <form className="messageComposer"  onSubmit={send}>
                 
                 <Attach key={userId+selected.chat_id} chat={selected.chat_id} disabled={!!roomId||!!editing||!!selected.request_pending||saving.current} onSend={body=>send(undefined,body)}/>
