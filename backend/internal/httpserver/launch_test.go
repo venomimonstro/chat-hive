@@ -9,6 +9,7 @@ import (
 func TestCoreLaunchRouteAllowlist(t *testing.T) {
 	allow := []struct{ method, path string }{
 		{"POST", "/api/v1/groups"}, {"GET", "/api/v1/groups/id/members"}, {"POST", "/api/v1/groups/join"}, {"PUT", "/api/v1/admin/group-policy"}, {"POST", "/api/v1/me/marks"},
+		{"GET", "/api/v1/me/identities"}, {"POST", "/api/v1/me/identities/email/start"}, {"POST", "/api/v1/me/identities/email/complete"}, {"POST", "/api/v1/me/identities/phone/start"}, {"POST", "/api/v1/me/identities/phone/complete"},
 		{"GET", "/health/ready"}, {"GET", "/api/v1/auth/session"},
 		{"POST", "/api/v1/auth/email/start"}, {"POST", "/api/v1/auth/email/complete"}, {"POST", "/api/v1/auth/refresh"},
 		{"POST", "/api/v1/contacts/search"},

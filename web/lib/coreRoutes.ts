@@ -4,6 +4,7 @@ const pages = new Set([
  '/settings/profile', '/settings/traffic', '/settings/security', '/settings/language'
 ]);
 export function corePageAllowed(path: string): boolean {
+ if(path==='/pwa-192.png'||path==='/pwa-512.png')return true;
  if (path==='/offline.html' || path==='/offline.js')return true;
  if (pages.has(path)) return true;
  if (path.startsWith('/auth/')) return true;

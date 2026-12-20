@@ -33,3 +33,9 @@
   .securityDataCard { grid-template-columns: 1fr; }
   .securityDataCard .uiButton,.securityDangerCard .uiButton { width: 100%; }
 }
+
+.linkedIdentities { min-width: 0; }
+.linkedIdentities strong, .linkedIdentities a { overflow-wrap: anywhere; }
+.linkedIdentities .authForm { width: 100%; max-width: 520px; }
+.linkedIdentities input, .linkedIdentities select { box-sizing: border-box; width: 100%; min-width: 0; }
+.linkedIdentities .uiButton { margin: 4px 4px 4px 0; white-space: normal; }

@@ -108,7 +108,7 @@ func NewService(store Store, sender MagicLinkSender) *Service {
 func (s *Service) StartEmailLogin(ctx context.Context, email, requestIP string) error {
 	return s.startEmail(ctx, email, requestIP, "")
 }
-func (s *Service) startEmail(ctx context.Context, email, requestIP, method string) error {
+func (s *Service) startEmail(ctx context.Context, email, requestIP, method string, link ...string) error {
 	normalized, err := normalizeEmail(email)
 	if err != nil {
 		return err
@@ -146,7 +146,7 @@ func (s *Service) startEmail(ctx context.Context, email, requestIP, method strin
 		}
 	}
 	if db, ok := s.store.(*PostgresStore); ok {
-		err = db.reserveChallenge(ctx, normalized, tokenHash, requestIP, expiry, now.Add(-s.attemptWindow), s.attemptLimit, shortCode)
+		err = db.reserveChallenge(ctx, normalized, tokenHash, requestIP, expiry, now.Add(-s.attemptWindow), s.attemptLimit, append([]string{shortCode}, link...)...)
 	} else {
 		err = s.store.CreateLoginChallenge(ctx, normalized, tokenHash, requestIP, now.Add(s.challengeTTL))
 	}

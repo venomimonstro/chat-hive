@@ -1043,7 +1043,7 @@ export function ChatsClient() {
             <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K"/></label>
             <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
-          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
+          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts userId={userId} chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
           <nav className="workspaceSections" aria-label={en?'Conversations':'Разделы переписки'}>
             <button aria-pressed={folder!=='favorites'&&folder!=='people'} onClick={()=>setFolder('all')}>{en?'Chats':'Чаты'}</button>
             <button aria-pressed={folder==='people'} onClick={()=>setFolder('people')}>{en?'People':'Люди'}</button>

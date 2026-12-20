@@ -184,7 +184,7 @@ func (c *CodeCall) callStatus(ctx context.Context, checkID, key string) (bool, e
 }
 
 func fingerprint(s string) []byte { sum := sha256.Sum256([]byte(s)); return sum[:] }
-func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
+func (c *CodeCall) start(ctx context.Context, raw, ip string, link ...string) (string, error) {
 	phone := NormalizeMobile(raw)
 	addr, err := netip.ParseAddr(ip)
 	if phone == "" || err != nil || !addr.IsGlobalUnicast() || addr.Unmap().IsPrivate() {
@@ -231,7 +231,11 @@ func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
 	if _, err = tx.Exec(ctx, "UPDATE code_call_requests SET state='closed',proof=NULL WHERE phone=$1 AND state IN ('pending','sent')", phone); err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO code_call_requests(id,phone,source_ip,revision) VALUES($1,$2,$3::inet,$4)", fingerprint(id), phone, ip, rev); err != nil {
+	target := ""
+	if len(link) > 0 {
+		target = link[0]
+	}
+	if _, err = tx.Exec(ctx, "INSERT INTO code_call_requests(id,phone,source_ip,revision,link_user_id) VALUES($1,$2,$3::inet,$4,NULLIF($5,'')::uuid)", fingerprint(id), phone, ip, rev, target); err != nil {
 		return "", err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -254,7 +258,7 @@ func (c *CodeCall) start(ctx context.Context, raw, ip string) (string, error) {
 	return id, nil
 }
 
-func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) {
+func (c *CodeCall) verify(ctx context.Context, id, code string, link ...string) (string, error) {
 	if len(id) != 64 {
 		return "", ErrInvalidChallenge
 	}
@@ -263,11 +267,19 @@ func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) 
 		return "", err
 	}
 	defer tx.Rollback(ctx)
+	target := ""
+	if len(link) > 0 {
+		target = link[0]
+	}
+	var bound string
 	var phone string
 	var digest, credential []byte
-	err = tx.QueryRow(ctx, `SELECT r.phone,r.proof,s.credential FROM code_call_settings s JOIN code_call_requests r ON r.revision=s.revision
- WHERE s.enabled AND r.id=$1 AND r.state='sent' AND r.created_at>now()-interval '5 minutes' FOR UPDATE OF r`, fingerprint(id)).Scan(&phone, &digest, &credential)
+	err = tx.QueryRow(ctx, `SELECT r.phone,r.proof,s.credential,COALESCE(r.link_user_id::text,'') FROM code_call_settings s JOIN code_call_requests r ON r.revision=s.revision
+ WHERE s.enabled AND r.id=$1 AND r.state='sent' AND r.created_at>now()-interval '5 minutes' FOR UPDATE OF r`, fingerprint(id)).Scan(&phone, &digest, &credential, &bound)
 	if err != nil {
+		return "", ErrInvalidChallenge
+	}
+	if bound != target {
 		return "", ErrInvalidChallenge
 	}
 	var check callCheck
@@ -311,6 +323,9 @@ func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) 
 			_ = tx.Commit(ctx)
 			return "", ErrInvalidChallenge
 		}
+	} else if target != "" {
+		uid = target
+		_, err = tx.Exec(ctx, "INSERT INTO user_identities(provider,provider_subject,user_id,verified_at) VALUES('phone',$1,$2::uuid,now())", phone, target)
 	} else {
 		err = tx.QueryRow(ctx, `WITH fresh AS (
  INSERT INTO users DEFAULT VALUES RETURNING id
@@ -322,10 +337,14 @@ func (c *CodeCall) verify(ctx context.Context, id, code string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if target != "" && uid != target {
+		return "", ErrIdentityInUse
+	}
 	return uid, tx.Commit(ctx)
 }
 
 func (h *HTTPHandler) RegisterCalls(mux *http.ServeMux, c *CodeCall) {
+	h.registerIdentityLinks(mux, c)
 	mux.HandleFunc("GET /api/v1/auth/phone", func(w http.ResponseWriter, r *http.Request) {
 		var encrypted []byte
 		err := c.pool.QueryRow(r.Context(), "SELECT credential FROM code_call_settings WHERE enabled").Scan(&encrypted)

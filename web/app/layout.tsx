@@ -13,10 +13,10 @@ import './mobile.css';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'CHAT — Личные сообщения',
+  title: 'AIOSAY — Личные сообщения',
   description: 'Лёгкий и безопасный мессенджер для личной переписки.',
   manifest: '/manifest.webmanifest',
-  icons: { icon: '/icon.svg', apple: '/icon.svg' }
+  icons: { icon: '/icon.svg', apple: '/pwa-192.png' }
 };
 
 export const viewport: Viewport = {

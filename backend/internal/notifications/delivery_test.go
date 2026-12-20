@@ -47,14 +47,19 @@ func TestDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec("INSERT INTO messages(id,chat_id,sender_id,sequence,body,client_message_id) VALUES($1,$2,$3,1,'hello',gen_random_uuid())", mid, chat, owner)
+	// Reopening the PWA renews its session binding without deleting queued jobs.
+	if err := NewPostgresStore(pool).UpsertPushSubscription(ctx, input); err != nil {
+		t.Fatal(err)
+	}
 	var subscription string
 	if e := pool.QueryRow(ctx, "SELECT subscription_id::text FROM push_jobs WHERE message_id=$1", mid).Scan(&subscription); e != nil {
 		t.Fatal(e)
 	}
 	check := func(want bool) {
 		t.Helper()
-		var a, b, c string
-		err := pool.QueryRow(ctx, subscriptionSQL, subscription, mid).Scan(&a, &b, &c)
+		var a, b, c, chatID, userID string
+		var seq int64
+		err := pool.QueryRow(ctx, subscriptionSQL, subscription, mid).Scan(&a, &b, &c, &chatID, &userID, &seq)
 		if (err == nil) != want {
 			t.Fatal(err, want)
 		}

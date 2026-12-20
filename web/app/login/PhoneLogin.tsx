@@ -31,7 +31,7 @@ export function PhoneLogin({en,close}:{en:boolean;close:()=>void}){
  return <form className="authForm" onSubmit={submit}>
   {!check?<label>{en?'Russian mobile number':'Мобильный телефон'}
    <input type="tel" autoComplete="tel" required maxLength={24} placeholder="+7 9XX XXX XX XX" value={phone} onChange={e=>setPhone(e.target.value)}/>
-   <small>{en?'A new number creates a separate account.':'Новый номер создаст отдельный аккаунт. Если раньше входили по почте, используйте её.'}</small>
+   <small>{en?'A new number creates a separate account.':'Если входили по почте, сначала добавьте номер в настройках своего аккаунта. Без привязки новый номер создаст отдельный аккаунт.'}</small>
   </label>:<div>
    <p>{en?'Call from':'Позвоните с номера'} <strong>{phone}</strong> {en?'to:':'на:'}</p>
    <p><a className="uiButton" href={'tel:'+check.call_phone}>{check.call_phone}</a></p>

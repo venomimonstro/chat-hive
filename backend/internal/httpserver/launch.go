@@ -37,6 +37,12 @@ func coreAPIAllowed(method, path string) bool {
 	if path == "/api/v1/contacts/search" || path == "/api/v1/contacts/resolve" || (len(fragments) == 3 && fragments[0] == "chats" && fragments[2] == "search") {
 		return match("POST")
 	}
+	if path == "/api/v1/me/identities" {
+		return match("GET")
+	}
+	if path == "/api/v1/me/identities/email/start" || path == "/api/v1/me/identities/email/complete" || path == "/api/v1/me/identities/phone/start" || path == "/api/v1/me/identities/phone/complete" {
+		return match("POST")
+	}
 	if path == "/api/v1/notifications/key" {
 		return match("GET")
 	}

@@ -63,7 +63,11 @@ func (s *PostgresStore) reserveChallenge(ctx context.Context, email string, hash
 	if count >= limit {
 		return ErrRateLimited
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO login_challenges(email_normalized,token_hash,request_ip,expires_at) VALUES($1,$2,NULLIF($3::text,'')::inet,$4)`, email, hash, ip, expires); err != nil {
+	target := ""
+	if len(codes) > 1 {
+		target = codes[1]
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO login_challenges(email_normalized,token_hash,request_ip,expires_at,link_user_id) VALUES($1,$2,NULLIF($3::text,'')::inet,$4,NULLIF($5,'')::uuid)`, email, hash, ip, expires, target); err != nil {
 		return err
 	}
 	if len(codes) > 0 && codes[0] != "" {
@@ -84,7 +88,7 @@ func (s *PostgresStore) ConsumeLoginChallenge(ctx context.Context, tokenHash []b
 }
 
 // Password creation and replacement consume the same verified email proof atomically.
-func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte, now time.Time, expectedEmail string, passwordHash []byte) (string, error) {
+func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte, now time.Time, expectedEmail string, passwordHash []byte, link ...string) (string, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return "", err
@@ -101,20 +105,25 @@ func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte,
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 42))", email); err != nil {
 		return "", err
 	}
+	target := ""
+	if len(link) > 0 {
+		target = link[0]
+	}
+	var bound string
 	var expiresAt time.Time
 	var consumedAt *time.Time
 	const selectChallenge = `
-		SELECT email_normalized, expires_at, consumed_at
+		SELECT email_normalized, expires_at, consumed_at, COALESCE(link_user_id::text,'')
 		FROM login_challenges
 		WHERE token_hash = $1
 		FOR UPDATE`
-	if err := tx.QueryRow(ctx, selectChallenge, tokenHash).Scan(&email, &expiresAt, &consumedAt); err != nil {
+	if err := tx.QueryRow(ctx, selectChallenge, tokenHash).Scan(&email, &expiresAt, &consumedAt, &bound); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrInvalidChallenge
 		}
 		return "", err
 	}
-	if consumedAt != nil || !now.Before(expiresAt) || (expectedEmail != "" && expectedEmail != email) {
+	if bound != target || consumedAt != nil || !now.Before(expiresAt) || (expectedEmail != "" && expectedEmail != email) {
 		return "", ErrInvalidChallenge
 	}
 
@@ -129,8 +138,12 @@ func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte,
 	const findUser = `SELECT user_id::text FROM user_identities WHERE provider = 'email' AND email_normalized = $1`
 	err = tx.QueryRow(ctx, findUser, email).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if err := tx.QueryRow(ctx, `INSERT INTO users DEFAULT VALUES RETURNING id::text`).Scan(&userID); err != nil {
-			return "", fmt.Errorf("create user: %w", err)
+		if target != "" {
+			userID = target
+		} else {
+			if err := tx.QueryRow(ctx, `INSERT INTO users DEFAULT VALUES RETURNING id::text`).Scan(&userID); err != nil {
+				return "", fmt.Errorf("create user: %w", err)
+			}
 		}
 		const createIdentity = `INSERT INTO user_identities (user_id, provider, provider_subject, email_normalized, verified_at) VALUES ($1::uuid, 'email', $2, $2, $3)`
 		if _, err := tx.Exec(ctx, createIdentity, userID, email, now); err != nil {
@@ -140,6 +153,9 @@ func (s *PostgresStore) consumeEmailProof(ctx context.Context, tokenHash []byte,
 		return "", err
 	}
 
+	if target != "" && userID != target {
+		return "", ErrIdentityInUse
+	}
 	if passwordHash != nil {
 		var active bool
 		if err := tx.QueryRow(ctx, "SELECT status='active' FROM users WHERE id=$1::uuid", userID).Scan(&active); err != nil {

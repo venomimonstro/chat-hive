@@ -126,14 +126,14 @@ func rateLimitMiddleware(limiter *RateLimiter, sink SecurityEventSink, resolveCl
 			rate, burst, bucketName = 1, 5, "history-search"
 		case strings.HasPrefix(r.URL.Path, "/api/v1/admin/"):
 			rate, burst, bucketName = 5, 30, "admin"
-		case r.URL.Path == "/api/v1/auth/email/start" || r.URL.Path == "/api/v1/auth/phone/start" || r.URL.Path == "/api/v1/auth/yandex/start":
+		case (strings.HasPrefix(r.URL.Path, "/api/v1/me/identities/") && strings.HasSuffix(r.URL.Path, "/start")) || r.URL.Path == "/api/v1/auth/email/start" || r.URL.Path == "/api/v1/auth/phone/start" || r.URL.Path == "/api/v1/auth/yandex/start":
 			// Preserve strict anti-enumeration / SMTP abuse rate limits.
 			rate, burst, bucketName = 1.0/15, 8, "auth-start"
 		case r.URL.Path == "/api/v1/auth/refresh" || r.URL.Path == "/api/v1/auth/session":
 			// Frequent session reads and refreshes from users behind one
 			// office NAT must not exhaust the login-attempt budget.
 			rate, burst, bucketName = 20, 80, "auth-session"
-		case strings.HasPrefix(r.URL.Path, "/api/v1/auth/"):
+		case strings.HasPrefix(r.URL.Path, "/api/v1/auth/") || strings.HasPrefix(r.URL.Path, "/api/v1/me/identities/"):
 			rate, burst, bucketName = 2, 20, "auth-login"
 		case strings.Contains(r.URL.Path, "/media/images") && r.Method == http.MethodPost:
 			rate, burst, bucketName = 0.25, 5, "upload"

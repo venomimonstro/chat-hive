@@ -78,10 +78,13 @@ func (s *PostgresStore) UpsertPushSubscription(ctx context.Context, input PushSu
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, "DELETE FROM push_subscriptions WHERE endpoint=$1 OR (user_id=$2 AND session_id=$3)", input.Endpoint, input.UserID, input.SessionID); err != nil {
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,77))", input.Endpoint); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth_secret,user_agent,session_id) VALUES($1,$2,$3,$4,$5,$6)", input.UserID, input.Endpoint, input.P256DH, input.Auth, input.UserAgent, input.SessionID); err != nil {
+	if _, err = tx.Exec(ctx, "DELETE FROM push_subscriptions WHERE (endpoint=$1 AND user_id<>$2) OR (user_id=$2 AND session_id=$3 AND endpoint<>$1)", input.Endpoint, input.UserID, input.SessionID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth_secret,user_agent,session_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id,endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh,auth_secret=EXCLUDED.auth_secret,user_agent=EXCLUDED.user_agent,session_id=EXCLUDED.session_id,revoked_at=NULL", input.UserID, input.Endpoint, input.P256DH, input.Auth, input.UserAgent, input.SessionID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

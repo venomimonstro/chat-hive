@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	push "github.com/SherClockHolmes/webpush-go"
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -34,7 +36,7 @@ func supported(endpoint string) bool {
 	case "fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com":
 		return true
 	}
-	return false
+	return u.Port() == "" && strings.HasSuffix(u.Hostname(), ".push.apple.com")
 }
 func (h *HTTPHandler) RegisterDelivery(m *http.ServeMux, p *pgxpool.Pool, ctx context.Context, core bool) {
 	if core {
@@ -52,10 +54,11 @@ func (h *HTTPHandler) RegisterDelivery(m *http.ServeMux, p *pgxpool.Pool, ctx co
 		panic(e)
 	}
 	m.HandleFunc("GET /api/v1/notifications/key", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := h.guard.Required(w, r); !ok {
+		session, ok := h.guard.Required(w, r)
+		if !ok {
 			return
 		}
-		writeJSON(w, 200, map[string]string{"key": pub})
+		writeJSON(w, 200, map[string]string{"key": pub, "user_id": session.UserID})
 	})
 	client := &http.Client{Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	contact := os.Getenv("CHAT_TLS_EMAIL")
@@ -79,12 +82,15 @@ func (h *HTTPHandler) RegisterDelivery(m *http.ServeMux, p *pgxpool.Pool, ctx co
 						break
 					}
 					var sub push.Subscription
-					e = p.QueryRow(ctx, subscriptionSQL, sid, mid).Scan(&sub.Endpoint, &sub.Keys.P256dh, &sub.Keys.Auth)
+					var chat, user string
+					var sequence int64
+					e = p.QueryRow(ctx, subscriptionSQL, sid, mid).Scan(&sub.Endpoint, &sub.Keys.P256dh, &sub.Keys.Auth, &chat, &user, &sequence)
 					if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 						continue
 					}
 					if e == nil && supported(sub.Endpoint) && validKeys(sub.Keys.P256dh, sub.Keys.Auth) {
-						resp, err := push.SendNotificationWithContext(ctx, []byte("new"), &sub, &opts)
+						payload, _ := json.Marshal(map[string]any{"type": "message", "chat_id": chat, "user_id": user, "sequence": sequence})
+						resp, err := push.SendNotificationWithContext(ctx, payload, &sub, &opts)
 						if err != nil {
 							continue
 						}
@@ -103,7 +109,7 @@ func (h *HTTPHandler) RegisterDelivery(m *http.ServeMux, p *pgxpool.Pool, ctx co
 	}()
 }
 
-const subscriptionSQL = `SELECT s.endpoint,s.p256dh,s.auth_secret FROM push_jobs q JOIN push_subscriptions s ON s.id=q.subscription_id
+const subscriptionSQL = `SELECT s.endpoint,s.p256dh,s.auth_secret,m.chat_id::text,s.user_id::text,m.sequence FROM push_jobs q JOIN push_subscriptions s ON s.id=q.subscription_id
  JOIN sessions x ON x.id=s.session_id AND x.user_id=s.user_id JOIN users u ON u.id=s.user_id
  JOIN messages m ON m.id=q.message_id JOIN chat_members cm ON cm.user_id=s.user_id AND cm.chat_id=m.chat_id
  JOIN chats c ON c.id=m.chat_id LEFT JOIN direct_chat_pairs d ON d.chat_id=c.id

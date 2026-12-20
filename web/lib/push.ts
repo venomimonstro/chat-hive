@@ -38,19 +38,21 @@ export function pushAvailable() {
   return typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
-export async function enablePush() {
+export async function enablePush(ask=true) {
   if (!pushAvailable()) throw new Error('Push-уведомления пока недоступны');
-  const permission = await Notification.requestPermission();
+  const permission = ask ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') throw new Error('Разрешение на уведомления не выдано');
   const keyResponse=await authRequest('/api/v1/notifications/key',{method:'GET'});
   if(!keyResponse?.ok)throw Error('Требуется авторизация');
-  const publicKey=(await keyResponse.json()).key;
+  const keyData=await keyResponse.json();
+  const publicKey=keyData.key;
   const registration = await Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Обновите страницу')),10000))]);
   let subscription = await registration.pushManager.getSubscription();
   const existing=subscription?.options.applicationServerKey;
   if(subscription&&existing&&new Uint8Array(existing).join()!==base64UrlToBytes(publicKey).join()){
     await subscription.unsubscribe();subscription=null;
   }
+  if (!subscription && !ask) return null;
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
@@ -64,6 +66,7 @@ export async function enablePush() {
   });
   if (!response) throw new Error('Требуется вход');
   if (!response.ok) throw new Error('Не удалось включить push-уведомления');
+  registration.active?.postMessage({type:'account',user_id:keyData.user_id});
   return subscription;
 }
 
@@ -79,6 +82,7 @@ export async function disablePush() {
   // account still has an active server-side notification subscription.
   if (!response) throw new Error('Для отключения push-уведомлений необходимо войти в аккаунт');
   if (!response.ok && response.status !== 404) throw new Error('Не удалось отключить push-уведомления');
+  registration.active?.postMessage({type:'reset'});
   const unsubscribed = await subscription.unsubscribe();
   if (!unsubscribed) throw new Error('Не удалось удалить push-подписку из браузера');
 }

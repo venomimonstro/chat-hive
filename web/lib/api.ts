@@ -165,6 +165,9 @@ export function setAccessToken(token: string | null, user='') {
   const nextUser = token ? user : '';
   if (activeUser !== nextUser || (!token && memoryAccessToken)) accountEpoch++;
   activeUser = nextUser;
+  if(typeof window!=='undefined' && typeof navigator!=='undefined' && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistration().then(r=>r?.active?.postMessage({type:'account',user_id:nextUser})).catch(()=>{});
+  }
   if(!token){try{for(const k of Object.keys(sessionStorage))if(k.startsWith('hive.vault.'))sessionStorage.removeItem(k);sessionStorage.removeItem("hive.photo.key");indexedDB.deleteDatabase("hive.photos")}catch{}}
   const changed = memoryAccessToken !== token;
   credentialGeneration += 1;
@@ -440,6 +443,10 @@ export async function markChatRead(chatId: string, sequence: number) {
     method: 'POST', body: JSON.stringify({ sequence })
   });
   if (!response.ok) throw new Error(await parseError(response));
+  const reader=activeUser;
+  if(typeof navigator!=='undefined' && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistration().then(r=>r?.active?.postMessage({type:'read',user_id:reader,chat_id:chatId,sequence})).catch(()=>{});
+  }
 }
 
 export async function createGroup(input: { title: string; description: string }): Promise<Group> {
