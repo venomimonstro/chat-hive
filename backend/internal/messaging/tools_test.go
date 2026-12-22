@@ -71,9 +71,21 @@ func TestPrivacyAndSearchPostgres(t *testing.T) {
 		t.Fatal("global user search missing public profile")
 	}
 	call(a, "POST", "contacts/resolve", phone, 404)
+	if strings.Contains(call(a, "POST", "contacts/search", phone, 200), "test"+other[:8]) {
+		t.Fatal("private number found")
+	}
+	req := httptest.NewRequest("GET", "/api/v1/contacts/profile/test"+other[:8], nil)
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+	if res.Code != 200 || strings.Contains(res.Body.String(), other) || strings.Contains(res.Body.String(), "79000000011") {
+		t.Fatal("preview exposed private data", res.Body.String())
+	}
 	call(b, "PUT", "me/phone-privacy", `{"open":true}`, 200)
 	if strings.Contains(call(a, "POST", "contacts/resolve", phone, 200), "79000000011") {
 		t.Fatal("phone disclosed")
+	}
+	if !strings.Contains(call(a, "POST", "contacts/search", phone, 200), "test"+other[:8]) {
+		t.Fatal("discoverable phone missing")
 	}
 	call(b, "PUT", "me/phone-privacy", `{"open":false}`, 200)
 	call(a, "POST", "contacts/resolve", phone, 404)

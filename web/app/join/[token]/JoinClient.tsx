@@ -64,25 +64,25 @@ export function JoinClient() {
   return (
     <main className="welcomePage">
       <header className="welcomeHeader">
-        <a className="welcomeBrand" href="/welcome">CHAT</a>
-        <nav><a className="welcomeLink" href="/welcome">О CHAT</a>{!authenticated ? <a className="welcomeButton welcomeButtonSmall" href="/login">Войти</a> : null}</nav>
+        <a className="welcomeBrand" href="/welcome">AIOSAY</a>
+        <nav><a className="welcomeLink" href="/welcome">О AIOSAY</a>{!authenticated ? <a className="welcomeButton welcomeButtonSmall" href="/login">Войти</a> : null}</nav>
       </header>
 
       <section className="inviteLanding">
         <div className="inviteCard">
-          <span className="welcomeEyebrow">ПРИГЛАШЕНИЕ В CHAT</span>
+          <span className="welcomeEyebrow">ПРИГЛАШЕНИЕ В AIOSAY</span>
           {loading ? <><h1>Проверяем приглашение…</h1><p>Это займёт секунду.</p></> : null}
           {!loading && error && !preview ? (
             <>
               <h1>Ссылка больше не работает</h1>
               <p>{error}</p>
-              <a className="welcomeButton" href="/welcome">Открыть CHAT</a>
+              <a className="welcomeButton" href="/welcome">Открыть AIOSAY</a>
             </>
           ) : null}
           {!loading && preview && !joined ? (
             <>
               <h1>{preview.title}</h1>
-              <p>{preview.description || 'Группа для общения в CHAT.'}</p>
+              <p>{preview.description || 'Группа для общения в AIOSAY.'}</p>
               <div className="inviteMeta"><span>{preview.members_count} участников</span><span>Приватная переписка не показывается до вступления</span></div>
               {error ? <div className="inviteError" role="alert">{error}</div> : null}
               <button className="welcomeButton inviteAction" type="button" disabled={joining} onClick={() => void join()}>

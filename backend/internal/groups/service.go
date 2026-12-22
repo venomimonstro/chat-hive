@@ -12,10 +12,12 @@ import (
 )
 
 var (
-	ErrInvalidGroup  = errors.New("invalid group")
-	ErrNotFound      = errors.New("group not found")
-	ErrForbidden     = errors.New("forbidden")
-	ErrInviteInvalid = errors.New("invalid invite")
+	ErrInvalidGroup      = errors.New("invalid group")
+	ErrNotFound          = errors.New("group not found")
+	ErrForbidden         = errors.New("forbidden")
+	ErrGroupFull         = errors.New("group is full")
+	ErrMemberUnavailable = errors.New("member unavailable")
+	ErrInviteInvalid     = errors.New("invalid invite")
 )
 
 type Group struct {
@@ -23,6 +25,7 @@ type Group struct {
 	Title        string `json:"title"`
 	Description  string `json:"description"`
 	Role         string `json:"role"`
+	Banned       bool   `json:"banned"`
 	MembersCount int64  `json:"members_count"`
 }
 
@@ -34,8 +37,9 @@ type Member struct {
 }
 
 type Store interface {
-	Create(ctx context.Context, ownerID, title, description string) (Group, error)
+	Create(ctx context.Context, ownerID, title, description string, members ...string) (Group, error)
 	Get(ctx context.Context, userID, chatID string) (Group, error)
+	AddMembers(ctx context.Context, actorID, chatID string, members []string) error
 	ListMembers(ctx context.Context, userID, chatID string, limit int) ([]Member, error)
 	SetMemberRole(ctx context.Context, actorID, chatID, targetUsername, role string) error
 	TransferOwnership(ctx context.Context, actorID, chatID, targetUsername string) error
@@ -55,13 +59,16 @@ func NewService(store Store) *Service {
 	return &Service{store: store, now: func() time.Time { return time.Now().UTC() }}
 }
 
-func (s *Service) Create(ctx context.Context, ownerID, title, description string) (Group, error) {
+func (s *Service) Create(ctx context.Context, ownerID, title, description string, members ...string) (Group, error) {
 	title = strings.TrimSpace(title)
 	description = strings.TrimSpace(description)
 	if ownerID == "" || len([]rune(title)) < 2 || len([]rune(title)) > 80 || len([]rune(description)) > 500 {
 		return Group{}, ErrInvalidGroup
 	}
-	return s.store.Create(ctx, ownerID, title, description)
+	if len(members) > 9 {
+		return Group{}, ErrGroupFull
+	}
+	return s.store.Create(ctx, ownerID, title, description, members...)
 }
 
 func (s *Service) Get(ctx context.Context, userID, chatID string) (Group, error) {

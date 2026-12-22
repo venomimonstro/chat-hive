@@ -15,12 +15,12 @@ const {corePageAllowed}=moduleExports;
 test('only first-release pages are reachable',()=>{
  for (const page of ['/','/login','/onboarding','/welcome','/me','/requests',
                       '/settings/language','/settings/profile','/settings/traffic','/settings/security',
-                      '/auth/callback','/auth/yandex-complete','/admin/security']) {
+                      '/auth/callback','/auth/yandex-complete','/admin/security','/groups/new','/u/user']) {
   assert.equal(corePageAllowed(page),true,page);
  }
- for (const page of ['/discover','/create','/groups/new','/channels',
+ for (const page of ['/discover','/create','/channels',
                       '/communities/new','/post/123','/notifications','/search',
-                      '/u/user','/join/token','/report']) {
+                      '/u/user/connections','/join/token','/report']) {
   assert.equal(corePageAllowed(page),false,page);
  }
 });

@@ -27,6 +27,7 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/groups", h.create)
 	mux.HandleFunc("GET /api/v1/groups/{chat_id}", h.get)
 	mux.HandleFunc("GET /api/v1/groups/{chat_id}/members", h.members)
+	mux.HandleFunc("POST /api/v1/groups/{chat_id}/members", h.addMembers)
 	mux.HandleFunc("PUT /api/v1/groups/{chat_id}/members/{username}/role", h.setRole)
 	mux.HandleFunc("POST /api/v1/groups/{chat_id}/owner", h.transferOwnership)
 	mux.HandleFunc("DELETE /api/v1/groups/{chat_id}/members/{username}", h.removeMember)
@@ -42,14 +43,15 @@ func (h *HTTPHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Members     []string `json:"members"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
-	group, err := h.service.Create(r.Context(), session.UserID, body.Title, body.Description)
+	group, err := h.service.Create(r.Context(), session.UserID, body.Title, body.Description, body.Members...)
 	if err != nil {
 		h.domain(w, err)
 		return
@@ -82,6 +84,25 @@ func (h *HTTPHandler) members(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *HTTPHandler) addMembers(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.guard.Required(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Members []string `json:"members"`
+	}
+	if decodeJSON(w, r, &body) != nil || len(body.Members) == 0 || len(body.Members) > 9 || !looksLikeUUID(r.PathValue("chat_id")) {
+		h.domain(w, ErrInvalidGroup)
+		return
+	}
+	if err := h.service.store.AddMembers(r.Context(), session.UserID, r.PathValue("chat_id"), body.Members); err != nil {
+		h.domain(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (h *HTTPHandler) setRole(w http.ResponseWriter, r *http.Request) {
@@ -208,6 +229,10 @@ func (h *HTTPHandler) revokeInvite(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) domain(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrGroupFull):
+		writeError(w, 409, "group_full", "В группе максимум 10 участников")
+	case errors.Is(err, ErrMemberUnavailable):
+		writeError(w, 409, "member_unavailable", "Добавлять можно собеседников с принятым личным диалогом. Для остальных отправьте приглашение.")
 	case errors.Is(err, ErrInvalidGroup):
 		writeError(w, http.StatusBadRequest, "invalid_group", "Check group data")
 	case errors.Is(err, ErrNotFound):

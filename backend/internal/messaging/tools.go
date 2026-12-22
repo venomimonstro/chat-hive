@@ -2,7 +2,10 @@ package messaging
 
 import (
 	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -46,6 +49,28 @@ func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 	}
 	m.HandleFunc("GET /api/v1/me/phone-privacy", privacy)
 	m.HandleFunc("PUT /api/v1/me/phone-privacy", privacy)
+	m.HandleFunc("GET /api/v1/contacts/profile/{username}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		nick := strings.ToLower(r.PathValue("username"))
+		if !regexp.MustCompile("^[a-z0-9_]{3,32}$").MatchString(nick) {
+			writeError(w, 404, "missing", "Пользователь не найден")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		var name string
+		err := s.pool.QueryRow(ctx, `SELECT p.display_name FROM profiles p JOIN users u ON u.id=p.user_id
+         WHERE lower(p.username)=$1 AND u.status='active' AND p.onboarding_completed_at IS NOT NULL`, nick).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, 404, "missing", "Пользователь не найден")
+			return
+		}
+		if err != nil {
+			writeError(w, 503, "unavailable", "Профиль временно недоступен")
+			return
+		}
+		writeJSON(w, 200, map[string]string{"username": nick, "name": name})
+	})
 	m.HandleFunc("POST /api/v1/contacts/search", func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := h.guard.Required(w, r)
 		if !ok {
@@ -58,7 +83,9 @@ func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 			writeError(w, 400, "invalid", "Укажите имя или ник")
 			return
 		}
-		query := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(body.Query), "@"))
+		raw := strings.TrimSpace(body.Query)
+		query := strings.ToLower(strings.TrimPrefix(raw, "@"))
+		phone := identity.NormalizeMobile(raw)
 		if len([]rune(query)) < 3 {
 			writeJSON(w, 200, map[string]any{"items": []any{}})
 			return
@@ -67,9 +94,9 @@ func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
 		defer cancel()
 		rows, err := s.pool.Query(ctx, `SELECT p.username,p.display_name FROM profiles p JOIN users u ON u.id=p.user_id
    WHERE p.user_id<>$1::uuid AND u.status='active' AND p.onboarding_completed_at IS NOT NULL
-   AND (starts_with(hive_fold(p.username),$2) OR starts_with(hive_fold(p.display_name),$2))
+   AND (($3::text='' AND (starts_with(hive_fold(p.username),hive_fold($2)) OR strpos(hive_fold(p.display_name),hive_fold($2))>0)) OR ($3<>'' AND EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id=p.user_id AND i.provider='phone' AND i.provider_subject=$3 AND i.verified_at IS NOT NULL AND i.discoverable)))
    AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.user_id) OR (b.blocked_id=$1 AND b.blocker_id=p.user_id))
-   ORDER BY (lower(p.username)=$2) DESC,p.username LIMIT 10`, actor.UserID, query)
+   ORDER BY (lower(p.username)=$2) DESC,p.username LIMIT 10`, actor.UserID, query, phone)
 		if err != nil {
 			writeError(w, 503, "unavailable", "Поиск временно недоступен")
 			return
@@ -114,8 +141,12 @@ func (h *HTTPHandler) RegisterTools(m *http.ServeMux, s *PostgresStore) {
  (( $2::text<>'' AND lower(p.username)=$2) OR ($3::text<>'' AND p.user_id IN
  (SELECT user_id FROM user_identities WHERE provider='phone' AND provider_subject=$3 AND verified_at IS NOT NULL AND discoverable)))
  AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.user_id) OR (b.blocked_id=$1 AND b.blocker_id=p.user_id)) LIMIT 1`, a.UserID, nick, phone).Scan(&username, &name)
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, 404, "missing", "Пользователь не найден")
+			return
+		}
+		if err != nil {
+			writeError(w, 503, "unavailable", "Поиск временно недоступен")
 			return
 		}
 		writeJSON(w, 200, map[string]string{"username": username, "name": name})

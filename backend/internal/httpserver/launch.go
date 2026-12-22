@@ -50,6 +50,9 @@ func coreAPIAllowed(method, path string) bool {
 	if path == "/api/v1/me/phone-privacy" || path == "/api/v1/me/reminders" {
 		return match("GET", "PUT")
 	}
+	if len(fragments) == 3 && fragments[0] == "contacts" && fragments[1] == "profile" {
+		return match("GET")
+	}
 	if path == "/api/v1/contacts/search" || path == "/api/v1/contacts/resolve" || (len(fragments) == 3 && fragments[0] == "chats" && fragments[2] == "search") {
 		return match("POST")
 	}
@@ -84,9 +87,9 @@ func coreAPIAllowed(method, path string) bool {
 		case 2:
 			return fragments[1] == "join" && match("POST") || match("GET")
 		case 3:
-			return fragments[2] == "members" && match("GET") || fragments[2] == "leave" && match("POST") || fragments[2] == "invites" && match("POST", "DELETE") || fragments[2] == "owner" && match("POST")
+			return fragments[2] == "members" && match("GET", "POST") || fragments[2] == "leave" && match("POST") || fragments[2] == "invites" && match("POST", "DELETE") || fragments[2] == "owner" && match("POST")
 		case 4:
-			return fragments[2] == "members" && match("DELETE")
+			return fragments[2] == "members" && match("DELETE") || fragments[1] == "invites" && fragments[3] == "preview" && match("GET")
 		case 5:
 			return fragments[2] == "members" && fragments[4] == "role" && match("PUT")
 		}

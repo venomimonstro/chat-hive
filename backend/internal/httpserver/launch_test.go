@@ -13,7 +13,7 @@ func TestCoreLaunchRouteAllowlist(t *testing.T) {
 		{"GET", "/api/v1/me/identities"}, {"POST", "/api/v1/me/identities/email/start"}, {"POST", "/api/v1/me/identities/email/complete"}, {"POST", "/api/v1/me/identities/phone/start"}, {"POST", "/api/v1/me/identities/phone/complete"},
 		{"GET", "/health/ready"}, {"GET", "/api/v1/auth/session"},
 		{"POST", "/api/v1/auth/email/start"}, {"POST", "/api/v1/auth/email/complete"}, {"POST", "/api/v1/auth/refresh"},
-		{"POST", "/api/v1/contacts/search"},
+		{"POST", "/api/v1/contacts/search"}, {"GET", "/api/v1/contacts/profile/alice"}, {"POST", "/api/v1/groups/id/members"},
 		{"POST", "/api/v1/auth/password/login"}, {"POST", "/api/v1/auth/password/complete"},
 		{"GET", "/api/v1/admin/me"}, {"POST", "/api/v1/admin/control"}, {"PUT", "/api/v1/notifications/push-subscription"}, {"GET", "/api/v1/notifications/key"},
 		{"GET", "/api/v1/admin/integrations/smsru"}, {"PUT", "/api/v1/admin/integrations/smsru"},

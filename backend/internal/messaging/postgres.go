@@ -226,12 +226,16 @@ func (s *PostgresStore) SendText(ctx context.Context, input SendInput) (Message,
 		}
 	}
 	var kind string
-	const memberLock = `SELECT c.kind FROM chats c JOIN chat_members cm ON cm.chat_id=c.id WHERE c.id=$1::uuid AND cm.user_id=$2::uuid AND cm.left_at IS NULL FOR UPDATE OF c,cm`
-	if err := tx.QueryRow(ctx, memberLock, input.ChatID, input.UserID).Scan(&kind); err != nil {
+	var banned bool
+	const memberLock = `SELECT c.kind,c.banned_at IS NOT NULL FROM chats c JOIN chat_members cm ON cm.chat_id=c.id WHERE c.id=$1::uuid AND cm.user_id=$2::uuid AND cm.left_at IS NULL FOR UPDATE OF c,cm`
+	if err := tx.QueryRow(ctx, memberLock, input.ChatID, input.UserID).Scan(&kind, &banned); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Message{}, false, ErrChatNotFound
 		}
 		return Message{}, false, err
+	}
+	if banned {
+		return Message{}, false, ErrInteractionDenied
 	}
 	// Serialize retries before checking idempotency, including pending invitations.
 	if existing, found, err := findMessageByClientID(ctx, tx, input.UserID, input.ClientMessageID); err != nil {

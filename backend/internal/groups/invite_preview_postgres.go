@@ -15,7 +15,7 @@ func (s *PostgresStore) PreviewInvite(ctx context.Context, tokenHash []byte, now
 		       COALESCE(c.description,''),
 		       (SELECT count(*) FROM chat_members cm WHERE cm.chat_id=c.id AND cm.left_at IS NULL)
 		FROM group_invites gi
-		JOIN chats c ON c.id=gi.chat_id AND c.kind='group'
+		JOIN chats c ON c.id=gi.chat_id AND c.kind='group' AND c.banned_at IS NULL
 		WHERE gi.token_hash=$1
 		  AND gi.revoked_at IS NULL
 		  AND (gi.expires_at IS NULL OR gi.expires_at > $2)

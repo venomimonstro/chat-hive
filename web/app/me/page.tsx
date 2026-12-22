@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '../../components/AppShell';
+import {ProfileShare} from '../../components/ProfileShare';
 import { Button } from '../../components/ui';
 import { getProfile, listSessions, revokeSession, type Profile } from '../../lib/api';
 import { useLanguage } from '../../lib/language';
@@ -43,7 +44,7 @@ export default function AccountPage() {
           <div><strong>{profile.display_name}</strong><span>@{profile.username}</span></div>
         </div>
         <div className="profileActions"><a href="/settings/profile">Изменить профиль</a><a href="/settings">Настройки</a></div>
-        <div className="profileFacts"><div><strong>@{profile.username}</strong><span>Имя пользователя</span></div>{profile.bio&&<div><strong>{profile.bio}</strong><span>О себе</span></div>}</div>
+        <ProfileShare username={profile.username}/><div className="profileFacts"><div><strong>@{profile.username}</strong><span>Имя пользователя</span></div>{profile.bio&&<div><strong>{profile.bio}</strong><span>О себе</span></div>}</div>
         <div className="coreSettingsList">
           <a href="/settings/profile"><span>◯</span>{t.editProfile}<b aria-hidden="true">›</b></a>
           <a href="/settings/language"><span>文</span>{t.language}<b aria-hidden="true">›</b></a>

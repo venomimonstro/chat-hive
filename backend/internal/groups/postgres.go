@@ -13,7 +13,7 @@ type PostgresStore struct{ pool *pgxpool.Pool }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
 
-func (s *PostgresStore) Create(ctx context.Context, ownerID, title, description string) (Group, error) {
+func (s *PostgresStore) Create(ctx context.Context, ownerID, title, description string, members ...string) (Group, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return Group{}, err
@@ -31,16 +31,23 @@ func (s *PostgresStore) Create(ctx context.Context, ownerID, title, description 
 			return Group{}, err
 		}
 	}
+	if err := addMembers(ctx, tx, ownerID, chatID, members); err != nil {
+		return Group{}, err
+	}
+	var count int64
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM chat_members WHERE chat_id=$1 AND left_at IS NULL", chatID).Scan(&count); err != nil {
+		return Group{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Group{}, err
 	}
-	return Group{ChatID: chatID, Title: title, Description: description, Role: "owner", MembersCount: 1}, nil
+	return Group{ChatID: chatID, Title: title, Description: description, Role: "owner", MembersCount: count}, nil
 }
 
 func (s *PostgresStore) Get(ctx context.Context, userID, chatID string) (Group, error) {
 	var g Group
-	const q = `SELECT c.id::text,c.title,COALESCE(c.description,''),cm.role,(SELECT count(*) FROM chat_members x WHERE x.chat_id=c.id AND x.left_at IS NULL) FROM chats c JOIN chat_members cm ON cm.chat_id=c.id WHERE c.id=$1::uuid AND c.kind='group' AND cm.user_id=$2::uuid AND cm.left_at IS NULL`
-	if err := s.pool.QueryRow(ctx, q, chatID, userID).Scan(&g.ChatID, &g.Title, &g.Description, &g.Role, &g.MembersCount); err != nil {
+	const q = `SELECT c.id::text,c.title,COALESCE(c.description,''),cm.role,c.banned_at IS NOT NULL,(SELECT count(*) FROM chat_members x WHERE x.chat_id=c.id AND x.left_at IS NULL) FROM chats c JOIN chat_members cm ON cm.chat_id=c.id WHERE c.id=$1::uuid AND c.kind='group' AND cm.user_id=$2::uuid AND cm.left_at IS NULL`
+	if err := s.pool.QueryRow(ctx, q, chatID, userID).Scan(&g.ChatID, &g.Title, &g.Description, &g.Role, &g.Banned, &g.MembersCount); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Group{}, ErrNotFound
 		}
@@ -235,10 +242,11 @@ func (s *PostgresStore) JoinByInvite(ctx context.Context, userID string, tokenHa
 		return Group{}, ErrInviteInvalid
 	}
 	var kind string
-	if err := tx.QueryRow(ctx, `SELECT kind FROM chats WHERE id=$1::uuid FOR UPDATE`, chatID).Scan(&kind); err != nil {
+	var banned bool
+	if err := tx.QueryRow(ctx, `SELECT kind,banned_at IS NOT NULL FROM chats WHERE id=$1::uuid FOR UPDATE`, chatID).Scan(&kind, &banned); err != nil {
 		return Group{}, err
 	}
-	if kind != "group" {
+	if kind != "group" || banned {
 		return Group{}, ErrInviteInvalid
 	}
 	var joined bool
@@ -250,6 +258,13 @@ func (s *PostgresStore) JoinByInvite(ctx context.Context, userID string, tokenHa
 			return Group{}, err
 		}
 		return s.Get(ctx, userID, chatID)
+	}
+	var count int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM chat_members WHERE chat_id=$1 AND left_at IS NULL", chatID).Scan(&count); err != nil {
+		return Group{}, err
+	}
+	if count >= 10 {
+		return Group{}, ErrGroupFull
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO chat_members(chat_id,user_id,role,left_at) VALUES($1::uuid,$2::uuid,'member',NULL) ON CONFLICT(chat_id,user_id) DO UPDATE SET left_at=NULL,joined_at=now(),role='member' WHERE chat_members.left_at IS NOT NULL`, chatID, userID); err != nil {
 		return Group{}, err

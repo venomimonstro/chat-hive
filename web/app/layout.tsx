@@ -10,6 +10,7 @@ import './messenger.css';
 import './trust.css';
 import './hive.css';
 import './mobile.css';
+import './people.css';
 
 export const dynamic = 'force-dynamic';
 

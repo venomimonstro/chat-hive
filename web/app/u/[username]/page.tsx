@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { GrowthView } from '../../../components/GrowthView';
+import {ContactPreview} from '../../../components/ContactPreview';
 import { ProfileClient } from './ProfileClient';
 
 const API_BASE = process.env.CHAT_INTERNAL_API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080';
@@ -31,6 +32,7 @@ function summary(value: string, fallback: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }): Promise<Metadata> {
   const { username } = await params;
+  if(process.env.CHAT_LAUNCH_MODE!=='full') return {title:'@'+username+' — AIOSAY',description:'Написать пользователю в AIOSAY',robots:{index:false,follow:false}};
   const profile = await getProfile(username);
   if (!profile) return { title: 'Профиль — CHAT', robots: { index: false, follow: false } };
   const name = profile.display_name || `@${profile.username}`;
@@ -45,5 +47,6 @@ export async function generateMetadata({ params }: { params: Promise<{ username:
 
 export default async function PublicProfilePage({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
+  if(process.env.CHAT_LAUNCH_MODE!=='full')return <ContactPreview username={username.toLowerCase()}/>;
   return <><GrowthView objectType="profile" objectId={username} /><ProfileClient username={username} /></>;
 }

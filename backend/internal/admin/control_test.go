@@ -65,6 +65,28 @@ func TestControlDisposable(t *testing.T) {
 	run("close")
 	run("removeTerm")
 	run("audit")
+	group := uuid.NewString()
+	exec("INSERT INTO chats(id,kind,title) VALUES($1,'group','Moderation test')", group)
+	defer exec("DELETE FROM chats WHERE id=$1", group)
+	b.Query = "Moderation test"
+	if rows := run("groups"); len(rows) != 1 || rows[0]["id"] != group {
+		t.Fatalf("group listing: %v", rows)
+	}
+	b.Target = group
+	run("banGroup")
+	if run("groups")[0]["status"] != "banned" {
+		t.Fatal("group ban not persisted")
+	}
+	run("unbanGroup")
+	if run("groups")[0]["status"] != "active" {
+		t.Fatal("group unban not persisted")
+	}
+	b.Target = chat
+	b.Action = "banGroup"
+	if control(ctx, pool, owner, b) != nil {
+		t.Fatal("direct chat banned through group action")
+	}
+
 	b.Target = id
 	run("deleted")
 	b.Action = "active"

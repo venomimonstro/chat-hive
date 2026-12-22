@@ -8,6 +8,8 @@ import {
   Group, GroupMember, createGroupInvite, getGroup, leaveGroup, listGroupMembers,
   removeGroupMember, setGroupMemberRole
 } from '../../../lib/api';
+import {GroupPicker} from '../../../components/GroupPicker';
+import {chatTool} from '../../../lib/api';
 import { transferGroupOwnership } from '../../../lib/groupActions';
 
 export default function GroupPage() {
@@ -16,6 +18,7 @@ export default function GroupPage() {
   const chatId = params.chatId;
   const [group, setGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
+  const [adding,setAdding]=useState(false),[chosen,setChosen]=useState<string[]>([]);
   const [invite, setInvite] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -37,7 +40,7 @@ export default function GroupPage() {
 
   async function makeInvite() {
     try {
-      const token = await createGroupInvite(chatId, 168, 100);
+      const token = await createGroupInvite(chatId, 168, Math.max(1,10-(group?.members_count||1)));
       setInvite(`${window.location.origin}/join/${encodeURIComponent(token)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось создать приглашение');
@@ -105,17 +108,20 @@ export default function GroupPage() {
           <Surface className="groupCard">
             <h2>{group.title}</h2>
             <p>{group.description || 'Без описания'}</p>
-            <p><strong>{group.members_count}</strong> участников · ваша роль: <strong>{group.role}</strong></p>
+            <p><strong>{group.members_count}/10</strong> участников · ваша роль: <strong>{group.role}</strong></p>
             <div className="groupActions">
               <a className="uiButton uiButton--primary" href={`/?chat=${encodeURIComponent(group.chat_id)}`}>Открыть чат</a>
               {(group.role === 'owner' || group.role === 'admin') ? <Button variant="secondary" type="button" onClick={makeInvite}>Пригласить</Button> : null}
               {group.role !== 'owner' ? <Button variant="ghost" type="button" onClick={leave}>Выйти</Button> : null}
             </div>
             {group.role === 'owner' ? <p className="groupOwnerHint">Перед выходом владелец обязан передать группу другому участнику.</p> : null}
-            {invite ? <div className="groupInviteBox"><strong>Ссылка действует 7 дней</strong><br />{invite}</div> : null}
+            {invite ? <div className="groupInviteBox"><strong>Ссылка действует 7 дней</strong><input readOnly value={invite} onFocus={e=>e.target.select()}/><Button onClick={()=>void navigator.clipboard.writeText(invite).catch(()=>setError("Скопируйте ссылку вручную"))}>Скопировать</Button></div> : null}
 
             <div className="groupMembers">
               <h3>Участники</h3>
+              {(group.role==='owner'||group.role==='admin')&&group.members_count<10&&<Button variant="secondary" onClick={()=>setAdding(!adding)}>{adding?'Отмена':'Добавить участников'}</Button>}
+              {adding&&<><GroupPicker selected={chosen} onChange={setChosen} limit={Math.max(0,10-group.members_count)} exclude={members.map(m=>m.username)}/><Button disabled={!chosen.length||!!busyUser} onClick={async()=>{setBusyUser('add');try{await chatTool('groups/'+chatId+'/members',{members:chosen});setChosen([]);setAdding(false);await reload()}catch(e){setError(e instanceof Error?e.message:'Не удалось добавить участников')}finally{setBusyUser('')}}}>Добавить выбранных</Button></>}
+
               {members.map((member) => (
                 <div className="groupMember" key={member.user_id}>
                   <Avatar name={member.display_name || member.username} size="sm" />

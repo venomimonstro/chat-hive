@@ -13,8 +13,8 @@ import (
 
 type controlInput struct {
 	Action, Target, Query, Reason, Username, Name, Email, Phone string
-	Offset int
-	ConfirmContacts bool
+	Offset                                                      int
+	ConfirmContacts                                             bool
 }
 
 func (h *HTTPHandler) RegisterControl(m *http.ServeMux, pool *pgxpool.Pool) {
@@ -87,6 +87,17 @@ func control(ctx context.Context, pool *pgxpool.Pool, actor string, b controlInp
 			sql += "$2"
 		}
 		args = append(args, b.Offset)
+	case "groups":
+		sql = `SELECT c.id,c.title,c.updated_at,CASE WHEN c.banned_at IS NULL THEN 'active' ELSE 'banned' END status,
+         (SELECT count(*) FROM chat_members x WHERE x.chat_id=c.id AND x.left_at IS NULL) members_count,
+         (SELECT string_agg(p.username,', ' ORDER BY p.username) FROM chat_members x JOIN profiles p ON p.user_id=x.user_id WHERE x.chat_id=c.id AND x.left_at IS NULL) members
+         FROM chats c WHERE c.kind='group' AND ($1='' OR strpos(hive_fold(c.title),hive_fold($1))>0 OR c.id::text=$1) ORDER BY c.updated_at DESC,c.id LIMIT 30 OFFSET $2`
+		args = []any{b.Query, b.Offset}
+	case "banGroup", "unbanGroup":
+		tag, err := tx.Exec(ctx, `UPDATE chats SET banned_at=CASE WHEN $2='banGroup' THEN now() ELSE NULL END WHERE id=$1 AND kind='group'`, b.Target, b.Action)
+		if err != nil || tag.RowsAffected() != 1 {
+			return nil
+		}
 	case "dialogs":
 		sql = `SELECT c.id,c.kind,c.title,c.updated_at,(SELECT string_agg(p.username,', ') FROM chat_members x JOIN profiles p ON p.user_id=x.user_id WHERE x.chat_id=c.id AND x.left_at IS NULL) members FROM chats c JOIN chat_members cm ON c.id=cm.chat_id WHERE cm.user_id=$1 ORDER BY c.updated_at DESC,c.id LIMIT 30 OFFSET $2`
 		args = []any{b.Target, b.Offset}
@@ -137,33 +148,62 @@ func control(ctx context.Context, pool *pgxpool.Pool, actor string, b controlInp
 				return nil
 			}
 			_, e = tx.Exec(ctx, `INSERT INTO profiles(user_id,username,display_name,onboarding_completed_at) VALUES($1,$2,$3,NULL) ON CONFLICT(user_id) DO UPDATE SET username=excluded.username,display_name=excluded.display_name,updated_at=now()`, b.Target, b.Username, b.Name)
-		 } else if b.Action == "contacts" {
-            if !b.ConfirmContacts || (b.Email=="" && b.Phone=="") { return nil }
-            phone:=strings.NewReplacer(" ","","-","","(","",")","").Replace(strings.TrimSpace(b.Phone))
-            phone=strings.TrimPrefix(phone,"+")
-            if strings.HasPrefix(phone,"8"){phone="7"+phone[1:]}
-            if phone!="" && !regexp.MustCompile("^79[0-9]{9}$").MatchString(phone){return nil}
-            if b.Email!="" { addr,err:=mail.ParseAddress(b.Email); if err!=nil || addr.Address!=b.Email || len(b.Email)>254{return nil} }
-            for _, item:=range []struct{provider,value string}{{"email",b.Email},{"phone",phone}} {
-                if item.value=="" {continue}
-                var count int
-                if tx.QueryRow(ctx,"SELECT count(*) FROM user_identities WHERE user_id=$1 AND provider=$2",b.Target,item.provider).Scan(&count)!=nil || count>1{return nil}
-                if _,e=tx.Exec(ctx,"DELETE FROM user_identities WHERE user_id=$1 AND provider=$2 AND provider_subject<>$3",b.Target,item.provider,item.value);e!=nil{return nil}
-                if _,e=tx.Exec(ctx,`INSERT INTO user_identities(user_id,provider,provider_subject,email_normalized,verified_at)
+		} else if b.Action == "contacts" {
+			if !b.ConfirmContacts || (b.Email == "" && b.Phone == "") {
+				return nil
+			}
+			phone := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(b.Phone))
+			phone = strings.TrimPrefix(phone, "+")
+			if strings.HasPrefix(phone, "8") {
+				phone = "7" + phone[1:]
+			}
+			if phone != "" && !regexp.MustCompile("^79[0-9]{9}$").MatchString(phone) {
+				return nil
+			}
+			if b.Email != "" {
+				addr, err := mail.ParseAddress(b.Email)
+				if err != nil || addr.Address != b.Email || len(b.Email) > 254 {
+					return nil
+				}
+			}
+			for _, item := range []struct{ provider, value string }{{"email", b.Email}, {"phone", phone}} {
+				if item.value == "" {
+					continue
+				}
+				var count int
+				if tx.QueryRow(ctx, "SELECT count(*) FROM user_identities WHERE user_id=$1 AND provider=$2", b.Target, item.provider).Scan(&count) != nil || count > 1 {
+					return nil
+				}
+				if _, e = tx.Exec(ctx, "DELETE FROM user_identities WHERE user_id=$1 AND provider=$2 AND provider_subject<>$3", b.Target, item.provider, item.value); e != nil {
+					return nil
+				}
+				if _, e = tx.Exec(ctx, `INSERT INTO user_identities(user_id,provider,provider_subject,email_normalized,verified_at)
                     SELECT $1,$2,$3,CASE WHEN $2='email' THEN $3 ELSE NULL END,now()
-                    WHERE NOT EXISTS(SELECT 1 FROM user_identities WHERE user_id=$1 AND provider=$2 AND provider_subject=$3)`,b.Target,item.provider,item.value);e!=nil{return nil}
-                if _,e=tx.Exec(ctx,"UPDATE user_identities SET verified_at=now() WHERE user_id=$1 AND provider=$2 AND provider_subject=$3",b.Target,item.provider,item.value);e!=nil{return nil}
-            }
-            if _,e=tx.Exec(ctx,"UPDATE login_challenges SET consumed_at=now() WHERE link_user_id=$1 AND consumed_at IS NULL",b.Target);e!=nil{return nil}
-            if _,e=tx.Exec(ctx,"UPDATE code_call_requests SET state='closed',proof=NULL WHERE link_user_id=$1 AND state IN ('pending','sent')",b.Target);e!=nil{return nil}
-            if _,e=tx.Exec(ctx,"DELETE FROM user_passwords WHERE user_id=$1",b.Target);e!=nil{return nil}
-            _,e=tx.Exec(ctx,"UPDATE sessions SET revoked_at=now(),access_token_hash=NULL WHERE user_id=$1 AND revoked_at IS NULL",b.Target)
-        } else if b.Action=="resetPassword" || b.Action=="revokeSessions" {
-            if b.Action=="resetPassword" {
-                if _,e=tx.Exec(ctx,"DELETE FROM user_passwords WHERE user_id=$1",b.Target);e!=nil{return nil}
-            }
-            _,e=tx.Exec(ctx,"UPDATE sessions SET revoked_at=now(),access_token_hash=NULL WHERE user_id=$1 AND revoked_at IS NULL",b.Target)
-        } else {
+                    WHERE NOT EXISTS(SELECT 1 FROM user_identities WHERE user_id=$1 AND provider=$2 AND provider_subject=$3)`, b.Target, item.provider, item.value); e != nil {
+					return nil
+				}
+				if _, e = tx.Exec(ctx, "UPDATE user_identities SET verified_at=now() WHERE user_id=$1 AND provider=$2 AND provider_subject=$3", b.Target, item.provider, item.value); e != nil {
+					return nil
+				}
+			}
+			if _, e = tx.Exec(ctx, "UPDATE login_challenges SET consumed_at=now() WHERE link_user_id=$1 AND consumed_at IS NULL", b.Target); e != nil {
+				return nil
+			}
+			if _, e = tx.Exec(ctx, "UPDATE code_call_requests SET state='closed',proof=NULL WHERE link_user_id=$1 AND state IN ('pending','sent')", b.Target); e != nil {
+				return nil
+			}
+			if _, e = tx.Exec(ctx, "DELETE FROM user_passwords WHERE user_id=$1", b.Target); e != nil {
+				return nil
+			}
+			_, e = tx.Exec(ctx, "UPDATE sessions SET revoked_at=now(),access_token_hash=NULL WHERE user_id=$1 AND revoked_at IS NULL", b.Target)
+		} else if b.Action == "resetPassword" || b.Action == "revokeSessions" {
+			if b.Action == "resetPassword" {
+				if _, e = tx.Exec(ctx, "DELETE FROM user_passwords WHERE user_id=$1", b.Target); e != nil {
+					return nil
+				}
+			}
+			_, e = tx.Exec(ctx, "UPDATE sessions SET revoked_at=now(),access_token_hash=NULL WHERE user_id=$1 AND revoked_at IS NULL", b.Target)
+		} else {
 			_, e = tx.Exec(ctx, "UPDATE users SET status=$2,updated_at=now() WHERE id=$1", b.Target, b.Action)
 		}
 		if e != nil {

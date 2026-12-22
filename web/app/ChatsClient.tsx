@@ -642,6 +642,7 @@ export function ChatsClient() {
   }, [selected?.chat_id, messages]);
 
   const [groups,enableGroups]=useState(false),[rooms,panel]=useState<'new'|'members'|''>('');
+  const [roomState,setRoomState]=useState<{id:string;banned:boolean}>();
   const [people,members]=useState<GroupMember[]>([]),[revision,update]=useState(0);
   const roomId=selected?.kind==='group'?selected.chat_id:'';
   useEffect(()=>{
@@ -659,7 +660,8 @@ export function ChatsClient() {
           if(roomId&&selectedIdRef.current===roomId){historyCacheRef.current.delete(roomId);chooseChat(null)}
         }else if(roomId){
           try{
-            await getGroup(roomId);
+            const g=await getGroup(roomId) as {banned?:boolean};
+            if(live)setRoomState({id:roomId,banned:!!g.banned});
             const rows=await listGroupMembers(roomId);
             if(live)members(rows);
           }catch{if(live&&selectedIdRef.current===roomId){historyCacheRef.current.delete(roomId);chooseChat(null);setChats(prev=>prev.filter(c=>c.chat_id!==roomId))}}
@@ -1061,16 +1063,16 @@ export function ChatsClient() {
           <div className="workspaceBrand"><a href="/" aria-label="AIOSAY — чаты"><span>A</span><strong>AIOSAY</strong></a><AdminEntry/></div>
           <header className="hiveBar">
             <IconButton aria-label={en ? 'Menu' : 'Меню'} aria-expanded={menu} onClick={() => setMenu(!menu)}><ChatIcon name={menu ? 'close':'menu'}/></IconButton>
-            <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={t.searchChats} aria-keyshortcuts="Control+K Meta+K"/></label>
+            <label className="hiveSearch"><ChatIcon name="search"/><input ref={searchInputRef} type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label={t.searchChats} placeholder={en?'Name, @nick, phone':'Имя, @ник, телефон'} aria-keyshortcuts="Control+K Meta+K"/></label>
             <IconButton className="composeNew" aria-label={t.newChat} onClick={() => {setShowNewChat(!showNewChat);setMenu(false);}}><ChatIcon name={showNewChat ? 'close':'write'}/></IconButton>
           </header>
-          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts userId={userId} chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
+          <nav className="hiveMenu" style={{display:menu?'block':'none'}}><TabAlerts userId={userId} chats={chats} scope={scope} visible={menu}/><a href="/me">{t.account}</a><a href="/contacts">Контакты</a>{groups&&<a href="/groups/new">Создать группу</a>}<a href="/requests">{t.messageRequests}</a><a href="/settings/security">Уведомления</a><a href="/settings/security">{en?'Security':'Безопасность'}</a><a href="/settings/language">{t.language}</a></nav>
           <nav className="workspaceSections" aria-label={en?'Conversations':'Разделы переписки'}>
             <button aria-pressed={folder!=='favorites'&&folder!=='people'} onClick={()=>setFolder('all')}>{en?'Chats':'Чаты'}</button>
-            <button aria-pressed={folder==='people'} onClick={()=>setFolder('people')}>{en?'People':'Люди'}</button>
+            <button aria-pressed={folder==='people'} onClick={()=>location.assign('/contacts')}>{en?'People':'Люди'}</button>
             <button aria-pressed={folder==='favorites'} onClick={()=>{chooseChat(null);setFolder('favorites')}}>{en?'Saved':'Избранное'}</button>
           </nav>
-          <div className="listTitle"><h1>{folder==="people"?(en?"People":"Личные диалоги"):t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<button onClick={()=>panel('new')}>＋ Группа</button>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
+          <div className="listTitle"><h1>{folder==="people"?(en?"People":"Личные диалоги"):t.chats}</h1><button onClick={()=>{resolveContact(undefined);setShowNewChat(true);setNewUsername(search)}}>{en?'Find':'Найти'}</button>{groups&&<a className="newGroupLink" href="/groups/new">＋ Группа</a>}<a href="/requests">{en?'Requests':'Запросы'}{invitations>0&&<b className="inviteCount">{invitations===50?'50+':invitations}</b>}</a></div>
           {groups&&rooms==='new'&&<Rooms me={userId} members={[]} refresh={()=>{}} close={()=>panel('')}/>}
           <nav className="folders">{[['all',en?'All':'Все'],...Array.from(new Set(Object.values(folders||{}))).map(n=>['custom:'+n,n]),...(groups?[["groups","Группы"]]:[]),['unread',en?'Unread':'Непрочитанные'],['pending',en?'Invitations':'Ожидают ответа']].map(([key,title])=><button key={key} aria-pressed={folder===key} onClick={()=>setFolder(key)}>{title}</button>)}</nav>
           {showNewChat ? (
@@ -1089,7 +1091,7 @@ export function ChatsClient() {
               <strong>Пользователи</strong>
               {userSearchBusy&&<p role="status">Поиск…</p>}
               {userSearchError&&<p role="alert">{userSearchError}</p>}
-              {!userSearchBusy&&!userSearchError&&!userMatches.length&&<p>Пользователи не найдены. Ищите по нику или началу имени.</p>}
+              {!userSearchBusy&&!userSearchError&&!userMatches.length&&<p>Пользователи не найдены. Проверьте имя, @ник или полный номер телефона.</p>}
               {userMatches.map(person=><button className="chatRow chatRowButton" disabled={creatingChat} key={person.username} onClick={()=>void openUser(person.username)}><Avatar name={person.name}/><div className="chatCopy"><strong>{person.name}</strong><span>@{person.username} · Написать</span></div></button>)}
             </section>}
 
@@ -1232,6 +1234,7 @@ export function ChatsClient() {
                 })}
               </div>
               {away && <div className="latestAnchor"><button className="toLatest" aria-label={en?'Latest messages':'К последним сообщениям'} onClick={()=>{shouldStickToBottomRef.current=true;setAway(false);const pane=messageListRef.current;if(pane) pane.scrollTop=pane.scrollHeight;}}><ChatIcon name="down"/>{selected.unread_count>0&&<b className="latestCount">{selected.unread_count}</b>}</button></div>}
+              {roomId&&roomState?.id===roomId&&roomState.banned?<div className="pendingNotice" role="status">Группа заблокирована администрацией. История доступна для чтения.</div>:<>
               {selected.request_pending && selected.last_message && !editing && <div className="pendingNotice">{en?'Waiting for your invitation to be accepted':'Запрос отправлен. Дождитесь ответа собеседника.'}</div>}
               {(replyingTo || editing) ? (
                 <div className="composerContext">
@@ -1268,7 +1271,7 @@ export function ChatsClient() {
                   else if (e.key === 'Escape' && (replyingTo || editing)) cancelComposerContext();
                 }} />
                 <button className="sendMessageButton" type="submit" onMouseDown={e=>e.preventDefault()} disabled={!draft.trim() || Boolean(selected.request_pending && selected.last_message && !editing)} aria-label={editing ? t.save : t.send}><ChatIcon name={editing?'sent':'send'}/></button>
-              </form>
+              </form></>}
             </>
           )}
         </section>

@@ -185,9 +185,9 @@ func main() {
 	app.Register(func(m *http.ServeMux) {
 		rooms := http.NewServeMux()
 		groupsHTTP.Register(rooms)
+		invitePreviewHTTP.Register(rooms)
 		if !coreLaunch {
 			groupModerationHTTP.Register(rooms)
-			invitePreviewHTTP.Register(rooms)
 		}
 		gate := func(w http.ResponseWriter, r *http.Request) {
 			var enabled bool
